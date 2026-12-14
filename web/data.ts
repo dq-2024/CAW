@@ -170,8 +170,3 @@ export function issueText(issue: string) {
     (prefix === 'check' && key === 'missing' ? '等待验证' : (map[key] ?? issue))
   )
 }
-export function group(path: string) {
-  if (/archive|历史|归档/i.test(path)) return '归档'
-  if (/draft|草稿/i.test(path)) return '草稿'
-  return '项目文档'
-}

@@ -48,7 +48,10 @@ import { Reader } from './reader.js'
 import { Guide } from './guide.js'
 import { Library } from './library.js'
 import { Dialog, Details, Status, type Modal } from './details.js'
+import { Overview, Portfolio, recent } from './project.js'
+import type { Line } from './data.js'
 import './style.css'
+import './project.css'
 type Page =
   'home' | 'inbox' | 'agent' | 'blocked' | 'manage' | 'project' | 'docs' | 'ideas' | 'library'
 const icons = [Compass, Waves, Boxes, Folder]
@@ -59,7 +62,7 @@ const nav = {
   blocked: '异常与阻塞',
   ideas: '创意库',
   library: '模板与资产',
-  manage: '项目管理',
+  manage: '项目库',
   project: '工作线',
   docs: '项目文档',
 }
@@ -74,6 +77,7 @@ function ProjectIcon({ i }: { i: number }) {
 function App() {
   const [guide, setGuide] = useState(location.hash === '#guide')
   const [data, setData] = useState<Space>()
+  const [tab, setTab] = useState('项目概览')
   const [page, setPage] = useState<Page>('home')
   const [projectKey, choose] = useState('')
   const [selected, pick] = useState('')
@@ -211,6 +215,7 @@ function App() {
   }
   const go = (next: Page, p?: Project) => {
     setPage(next)
+    setTab('项目概览')
     choose(p?.key ?? '')
     filterBy('all')
     search('')
@@ -224,6 +229,22 @@ function App() {
     setPath(path)
     choose(p.key)
     setPage('docs')
+  }
+  const openLine = (p: Project, line: Line) => {
+    go('project', p)
+    setTab('工作线')
+    select({ project: p, line })
+  }
+  const saveProject = async (change: object) => {
+    if (!project?.metadata) throw new Error('项目不可用')
+    await api('projects/' + project.key + '/metadata', {
+      version: data.version,
+      head: project.head,
+      branch: project.branch,
+      change: { ...change, expected: project.metadata.token },
+    })
+    await refresh()
+    notify('已更新项目资料')
   }
   const act = async (change: object) => {
     if (!current) return
@@ -303,14 +324,18 @@ function App() {
         {navbtn('ideas', Lightbulb)}
         {navbtn('library', LibraryBig)}
         <div className="section flex">
-          项目{' '}
-          <button title="管理项目" className="icon" onClick={() => go('manage')}>
+          最近动态
+          <button title="查看全部项目" className="icon" onClick={() => go('manage')}>
             <FolderKanban />
           </button>
         </div>
         <div className="project-list">
           {projects
             .filter((p) => !p.archived)
+            .map((p) => ({ p, at: recent(p) }))
+            .sort((a, b) => b.at.localeCompare(a.at))
+            .slice(0, 5)
+            .map((x) => x.p)
             .map((p) => (
               <button
                 title={p.root}
@@ -395,6 +420,8 @@ function App() {
         )}
         {page === 'ideas' || page === 'library' ? (
           <Library
+            doc={doc}
+            line={openLine}
             ideas={page === 'ideas'}
             space={data}
             ask={ask}
@@ -417,12 +444,20 @@ function App() {
             key={project.key}
             project={project}
             path={path}
+            save={saveProject}
+            backLabel={
+              returnPage === 'library'
+                ? '返回模板与资产'
+                : returnPage === 'project'
+                  ? '返回' + tab
+                  : '返回工作线'
+            }
             onPath={setPath}
             back={() => setPage(returnPage)}
             tick={data.at}
           />
         ) : (
-          <div className="content">
+          <div className="content" key={page + (page === 'project' ? projectKey + tab : '')}>
             <div className="flex hero">
               <div>
                 <h1>{title}</h1>
@@ -434,7 +469,7 @@ function App() {
                 ) : (
                   <small>
                     {page === 'manage'
-                      ? '登记、归档和定位本地工作副本'
+                      ? '比较各项目的阶段、当前重点与风险，管理本地工作副本'
                       : available.length + ' 个项目 · ' + all.length + ' 条工作线'}
                   </small>
                 )}
@@ -467,7 +502,29 @@ function App() {
                 </label>
               )}
             </div>
-            {page === 'project' && project?.origin && (
+            {page === 'project' && project && (
+              <div className="tabs">
+                {['项目概览', '工作线', '决策与历史'].map((t) => (
+                  <button
+                    key={t}
+                    aria-pressed={tab === t}
+                    onClick={() => {
+                      setTab(t)
+                      show(false)
+                    }}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            )}
+            {page === 'project' &&
+              project?.errors.map((e) => (
+                <div key={e} className="notice">
+                  {e}
+                </div>
+              ))}
+            {page === 'project' && tab === '项目概览' && project?.origin && (
               <div className="origin">
                 <strong>立项依据</strong> {project.origin.summary} · {project.origin.reason}
                 <small>
@@ -475,7 +532,7 @@ function App() {
                 </small>
               </div>
             )}
-            {page === 'project' && project?.adoption && (
+            {page === 'project' && tab === '项目概览' && project?.adoption && (
               <div className="origin">
                 <strong>{project.adoption.state === 'verified' ? '接管已验证' : '部分接管'}</strong>{' '}
                 {project.adoption.source}
@@ -485,20 +542,11 @@ function App() {
               </div>
             )}
             {page === 'manage' ? (
-              <div className="manage">
-                {projects.map((p, i) => (
-                  <div key={p.key} className="manage-row">
-                    <ProjectIcon i={i} />
-                    <div className="spacer">
-                      <strong>{p.name}</strong>
-                      <small>{p.root}</small>
-                      {p.errors.map((e) => (
-                        <p className="notice" key={e}>
-                          {e}
-                        </p>
-                      ))}
-                    </div>
-                    <span>{p.archived ? '已归档' : p.offline ? '失联' : (p.branch ?? '本地')}</span>
+              <Portfolio
+                projects={projects}
+                open={(p) => go('project', p)}
+                actions={(p) => (
+                  <>
                     {!data.demo && (
                       <button className="button" onClick={() => register(p)}>
                         <FolderOpen />
@@ -520,12 +568,19 @@ function App() {
                       {p.archived ? <Undo2 /> : <Archive />}
                       {p.archived ? '恢复' : '归档'}
                     </button>
-                  </div>
-                ))}
-                {!projects.length && (
-                  <div className="empty">先在项目目录运行 caw init，再登记项目。</div>
+                  </>
                 )}
-              </div>
+              />
+            ) : page === 'project' && project && tab !== '工作线' ? (
+              <Overview
+                key={project.key}
+                project={project}
+                history={tab === '决策与历史'}
+                more={() => setTab('决策与历史')}
+                doc={(path) => doc(path, project)}
+                open={(l) => openLine(project, l)}
+                save={saveProject}
+              />
             ) : (
               <>
                 {page === 'home' && (
@@ -549,12 +604,6 @@ function App() {
                     ))}
                   </div>
                 )}
-                {page === 'project' &&
-                  project?.errors.map((e) => (
-                    <div key={e} className="notice">
-                      {e}
-                    </div>
-                  ))}
                 {!first ? (
                   <div className="empty init">
                     <Layers3 />

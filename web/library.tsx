@@ -2,21 +2,26 @@ import { useEffect, useState } from 'react'
 import { BookOpen, Lightbulb, Plus, ArrowUpRight, Copy, Layers3 } from 'lucide-react'
 import type { catalog, templates } from '../src/lifecycle.js'
 import type { Modal } from './details.js'
-import { api, time, type Space } from './data.js'
+import { api, time, type Project, type Line, type Space } from './data.js'
 
 type Collection = ReturnType<typeof catalog>
 type LibraryData = { ideas: Collection; assets: Collection; templates: typeof templates }
 export function Library({
   ideas,
+  doc,
+  line,
   space,
   open,
   ask,
 }: {
   ideas: boolean
+  doc: (path: string, p: Project) => void
+  line: (p: Project, l: Line) => void
   space: Space
   open: (key: string) => void
   ask: (modal: Modal) => void
 }) {
+  const [expanded, expand] = useState('')
   const [data, setData] = useState<LibraryData>()
   const [error, fail] = useState('')
   useEffect(() => {
@@ -192,17 +197,59 @@ export function Library({
         </div>
       ) : (
         <>
-          <div className="tiles">
+          <div className="tiles templates">
             {Object.entries(data.templates).map(([name, t]) => (
               <section key={name}>
                 <h2>
                   <Layers3 /> {name[0]!.toUpperCase() + name.slice(1)}
                 </h2>
+                <strong>{t.purpose}</strong>
                 <p>{t.steps.join(' → ')}</p>
                 <code>caw {'command' in t ? t.command : name}</code>
+                <button
+                  className="text"
+                  aria-expanded={expanded === name}
+                  onClick={() => expand(expanded === name ? '' : name)}
+                >
+                  {expanded === name ? '收起节点要求' : '查看节点要求'}
+                </button>
               </section>
             ))}
           </div>
+          {Object.entries(data.templates)
+            .filter(([name]) => name === expanded)
+            .map(([name, t]) => (
+              <section className="surface inspect" key={name}>
+                <div className="flex">
+                  <h2>{name[0]!.toUpperCase() + name.slice(1)} · 节点要求</h2>
+                  <code>caw {'command' in t ? t.command : name}</code>
+                </div>
+                <div className="node-grid">
+                  {t.nodes.map((n, i) => (
+                    <div key={n.name} className="node">
+                      <strong>
+                        {i + 1} · {n.name}
+                      </strong>
+                      <p>{n.goal}</p>
+                      <dl>
+                        {[
+                          ['输入', n.input],
+                          ['产出', n.output],
+                          ['人工判断', n.human],
+                          ['程序检查', n.check],
+                          ['未通过', n.failure],
+                        ].map(([label, text]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{text}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
           <h2>个人资产</h2>
           {!data.assets.length ? (
             <p className="muted">通过 Agent 提炼原则、检查项与 Skill 引用，经确认后保存在这里。</p>
@@ -224,6 +271,74 @@ export function Library({
                       <small>
                         来源 · {item.origin.workId} v{item.origin.revision}
                       </small>
+                      <details className="inspect">
+                        <summary>查看资产详情</summary>
+                        <p>适用条件 · {item.applicability ?? '未记录，请在复用前确认适用范围。'}</p>
+                        <small>
+                          复用时只引用原则、检查项和 Skill 名称。授权须在目标项目重新确认。
+                        </small>
+                        <details>
+                          <summary>资产原文 · JSON</summary>
+                          <pre>{JSON.stringify(item, null, 2)}</pre>
+                        </details>
+                        <strong>来源项目与原文</strong>
+                        {!space.projects.some((p) => p.projectId === item.origin.projectId) && (
+                          <p>来源未登记 · {item.origin.projectId}</p>
+                        )}
+                        {space.projects
+                          .filter((p) => p.projectId === item.origin.projectId)
+                          .map((p) => {
+                            const l = p.lines.find((l) => l.work.id === item.origin.workId)
+                            const path = l?.work.workflow?.snapshot.plan
+                            const current = l?.gates?.plan
+                            return (
+                              <div key={p.key} className="node">
+                                <strong>{p.name}</strong>
+                                <small>{p.root}</small>
+                                {!l ? (
+                                  <p>
+                                    {p.archived
+                                      ? '来源已归档'
+                                      : p.offline
+                                        ? '来源已失联'
+                                        : '来源工作线不存在或无法读取'}
+                                  </p>
+                                ) : (
+                                  <>
+                                    <button className="text" onClick={() => line(p, l)}>
+                                      {l.work.goal} · r{l.work.revision}
+                                      <ArrowUpRight />
+                                    </button>
+                                    {l.work.revision !== item.origin.revision && (
+                                      <p className="amber">工作线版本与提炼时不同</p>
+                                    )}
+                                    {path &&
+                                    /\.md$/i.test(path) &&
+                                    !path.split('/').some((s) => s.startsWith('.')) ? (
+                                      <>
+                                        <p>
+                                          {!item.origin.planDigest
+                                            ? '提炼时未记录原文指纹'
+                                            : !current
+                                              ? '原文缺失或无法核实'
+                                              : current === item.origin.planDigest
+                                                ? '原文与提炼时一致'
+                                                : '原文已变化'}
+                                        </p>
+                                        <button className="text" onClick={() => doc(path, p)}>
+                                          查看当前方案原文
+                                          <ArrowUpRight />
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <p>没有可在工作台阅读的方案原文</p>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )
+                          })}
+                      </details>
                     </section>
                   ),
               )}

@@ -2,21 +2,30 @@ import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import { ArrowLeft, FileText, Search, BookOpen, ChevronRight } from 'lucide-react'
-import { api, group, type Documents, type Project } from './data.js'
+import { Metadata, type Save, type Form } from './metadata.js'
+import { api, type Documents, type Project } from './data.js'
 
 export function Reader({
   project,
+  save,
+  backLabel,
   path,
   onPath,
   back,
   tick,
 }: {
   project: Project
+  save: Save
+  backLabel: string
   path: string
   onPath: (path: string) => void
   back: () => void
   tick: string
 }) {
+  const [purpose, category] = useState('')
+  const [status, valid] = useState('')
+  const [scope, range] = useState('')
+  const [edit, setEdit] = useState<Form>()
   const [docs, setDocs] = useState<Documents>()
   const [err, setErr] = useState('')
   const [query, setQuery] = useState('')
@@ -47,11 +56,38 @@ export function Reader({
     }
   }, [project.key, tick])
   const files = docs?.files ?? []
-  const selected = path ? files.find((f) => f.path === path) : files[0]
+  const scopes = (f: Documents['files'][number]) => [
+    ...(f.lines.length
+      ? f.lines.map(
+          (id) =>
+            '工作线 · ' +
+            (project.lines.find((l) => l.work.id === id)?.work.goal ?? '') +
+            ' / ' +
+            id,
+        )
+      : ['项目级']),
+    ...(f.version ? ['版本 · ' + f.version] : []),
+    ...(f.milestone ? ['里程碑 · ' + f.milestone] : []),
+  ]
+  const q = query.trim().toLowerCase()
+  const results = files.filter(
+    (f) =>
+      (!purpose || purpose === f.purpose) &&
+      (!status || status === f.status) &&
+      (!scope || scopes(f).includes(scope)) &&
+      (f.path + ' ' + f.body).toLowerCase().includes(q),
+  )
+  const selected = path ? results.find((f) => f.path === path) : results[0]
   const full = selected?.path ?? path
   const key = 'read:' + project.key + ':' + full
-  const q = query.trim().toLowerCase()
-  const results = files.filter((f) => (f.path + ' ' + f.body).toLowerCase().includes(q))
+  const options = (items: string[], current: string) =>
+    [...new Set(current ? [...items, current] : items)].map((k) => <option key={k}>{k}</option>)
+  function clear() {
+    category('')
+    valid('')
+    range('')
+    setQuery('')
+  }
   const [headings, setHeadings] = useState<string[]>([])
   useLayoutEffect(() => {
     const a = article.current
@@ -80,7 +116,7 @@ export function Reader({
       <div className="docnav">
         <button className="back" onClick={back}>
           <ArrowLeft />
-          返回工作线
+          {backLabel}
         </button>
         <label className="search">
           <Search />
@@ -88,9 +124,64 @@ export function Reader({
             aria-label="搜索项目文档"
             placeholder="搜索标题和正文"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value)
+              go('', '', e.target.value.trim().toLowerCase())
+            }}
           />
         </label>
+        <div className="facets">
+          <select
+            aria-label="按用途筛选"
+            value={purpose}
+            onChange={(e) => {
+              category(e.target.value)
+              go('')
+            }}
+          >
+            <option value="">全部用途</option>
+            {options(
+              files.map((f) => f.purpose),
+              purpose,
+            )}
+          </select>
+          <select
+            aria-label="按状态筛选"
+            value={status}
+            onChange={(e) => {
+              valid(e.target.value)
+              go('')
+            }}
+          >
+            <option value="">全部状态</option>
+            {options(
+              files.map((f) => f.status),
+              status,
+            )}
+          </select>
+          <select
+            aria-label="按范围筛选"
+            value={scope}
+            onChange={(e) => {
+              range(e.target.value)
+              go('')
+            }}
+          >
+            <option value="">全部工作范围</option>
+            {options(files.flatMap(scopes), scope)}
+          </select>
+        </div>
+        {!!(scope || purpose || status || q) && (
+          <button
+            className="text"
+            onClick={() => {
+              clear()
+              go('')
+            }}
+          >
+            重置筛选
+          </button>
+        )}
         <div className="section">项目文档 · {results.length}</div>
         {results.map((f) => (
           <button
@@ -102,6 +193,10 @@ export function Reader({
             <FileText />
             <span>
               {f.title}
+              <small>
+                {f.purpose}
+                {f.classification === '推测' && '（推测）'} · {f.status}
+              </small>
               <small>
                 {q
                   ? (f.body.split('\n').find((s) => s.toLowerCase().includes(q)) ?? f.path)
@@ -119,7 +214,35 @@ export function Reader({
         <div className="paperbar">
           <BookOpen />
           <span>{full}</span>
-          <small>{group(full)}</small>
+          {selected && (
+            <button className="text" onClick={() => setEdit(selected)}>
+              编辑分类
+            </button>
+          )}
+        </div>
+        {edit && (
+          <Metadata
+            edit={edit}
+            project={project}
+            save={async (change) => {
+              await save(change)
+              clear()
+              go(full)
+            }}
+            close={() => setEdit(undefined)}
+          />
+        )}
+        <div className="docmeta">
+          {selected && (
+            <>
+              {[
+                selected.purpose,
+                selected.status,
+                selected.classification,
+                ...scopes(selected),
+              ].join(' · ')}
+            </>
+          )}
         </div>
         <div
           key={key}
@@ -152,7 +275,10 @@ export function Reader({
                     return (
                       <button
                         className="intext"
-                        onClick={() => go(to, safeDecode(url.hash.slice(1)))}
+                        onClick={() => {
+                          clear()
+                          go(to, safeDecode(url.hash.slice(1)))
+                        }}
                       >
                         {children}
                       </button>
@@ -167,9 +293,11 @@ export function Reader({
             <div className="empty">
               {!docs
                 ? '加载中…'
-                : path
-                  ? '文档已移动、删除或不可读取'
-                  : '当前项目尚无 Markdown 文档'}
+                : scope || purpose || status || q
+                  ? '请调整筛选条件'
+                  : path
+                    ? '文档已移动、删除或不可读取'
+                    : '当前项目尚无 Markdown 文档'}
             </div>
           )}
         </div>
