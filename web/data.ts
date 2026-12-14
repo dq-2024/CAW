@@ -22,71 +22,11 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
         },
   )
   const data = await r.json()
-  if (!r.ok) throw new Error(r.status === 409 ? '内容已更新，请重新核对后再操作。' : data.message)
+  if (!r.ok) throw new Error(data.message + (r.status === 409 ? '。请刷新并重新核对。' : ''))
   return data as T
 }
-export const labels = {
-  plan: '方案',
-  implement: '实施',
-  verify: '验证',
-  accept: '验收',
-  release: '模拟发布',
-  done: '完成',
-}
-export const priority = { high: '高', normal: '普通', low: '低' }
-export type Kind = 'plan' | 'implement' | 'accept'
-export function kindOf({ work: w, gates: g }: Line): Kind | undefined {
-  if (w.status === 'paused' || w.status === 'pauseRequested' || !g) return
-  const k = g.stage
-  if (k !== 'plan' && k !== 'implement' && k !== 'accept') return
-  if (!g.issues.some((i) => i.startsWith(k + '.'))) return
-  if (
-    g.issues.every((i) =>
-      ['missing', 'reject', 'revoke', 'expired', 'changed'].some((s) => i === k + '.' + s),
-    )
-  )
-    return k
-}
-export function state(l: Line) {
-  const k = kindOf(l)
-  if (l.work.status === 'completed') return 'completed'
-  if (l.work.status === 'paused' || l.work.status === 'pauseRequested') return l.work.status
-  if (k) return k
-  const issues = l.gates?.issues ?? []
-  if (
-    l.gates?.canImplement &&
-    issues.length &&
-    issues.every((i) =>
-      /^check\.[^.]+\.(missing|stale|failed|unverified|artifactNotTested)$/.test(i),
-    )
-  )
-    return 'agent'
-  if (
-    issues.some((i) => /^(plan|implement|accept)\.(expired|changed|revoke|reject)$/.test(i)) &&
-    !issues.includes('plan.missingFile')
-  )
-    return 'review'
-  if (
-    l.gates?.issues.some((i) => !i.startsWith('check.') || !i.endsWith('.missing')) ||
-    (!l.gates && l.review.checks.some((c) => c.state !== 'current'))
-  )
-    return 'blocked'
-  return l.work.status
-}
-export const states = {
-  plan: '待决策',
-  implement: '待授权',
-  accept: '待验收',
-  agent: '待 Agent 处理',
-  review: '待重新确认',
-  blocked: '异常与阻塞',
-  ready: '待接手',
-  active: '进行中',
-  paused: '已暂停',
-  pauseRequested: '待暂停确认',
-  completed: '已完成',
-}
-export const needs = (l: Line) => !!kindOf(l) || state(l) === 'review'
+import { state, issueText } from '../src/triage.js'
+export * from '../src/triage.js'
 export function followUp({ line: l, project }: Item) {
   const issues = l.gates?.issues ?? []
   const files = [
@@ -101,7 +41,8 @@ export function followUp({ line: l, project }: Item) {
     : issues.some((s) => s.endsWith('.stale'))
       ? '重新验证'
       : '补充验证'
-  const action = state(l) === 'agent' ? task : '分析阻塞原因'
+  const action =
+    state(l) === 'recheck' ? '核对交付变化' : state(l) === 'agent' ? task : '分析阻塞原因'
   const instruction = [
     '工作目录 ' +
       JSON.stringify(project.root) +
@@ -142,31 +83,4 @@ export const time = (s?: string) => {
       : d < 1440
         ? Math.floor(d / 60) + ' 小时前'
         : new Date(s).toLocaleDateString('zh-CN')
-}
-export function issueText(issue: string) {
-  const [prefix, ...rest] = issue.split('.')
-  const key = rest.pop() ?? prefix!
-  const map: Record<string, string> = {
-    missing: '等待确认',
-    missingFile: '文件缺失',
-    outOfScope: '超出授权范围',
-    changed: '内容有变化',
-    stale: '依据已过期',
-    failed: '验证失败',
-    scopeChanged: '范围已变化',
-    artifactNotTested: '未覆盖产物',
-    expired: '已过期',
-    revoke: '已撤销',
-    reject: '已驳回',
-    paused: '已暂停',
-    unverified: '尚未验证',
-  }
-  return (
-    (prefix === 'check'
-      ? rest.join('.') + ' · '
-      : prefix === 'artifact'
-        ? '产物'
-        : (labels[prefix as keyof typeof labels] ?? '')) +
-    (prefix === 'check' && key === 'missing' ? '等待验证' : (map[key] ?? issue))
-  )
 }

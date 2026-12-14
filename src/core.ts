@@ -26,7 +26,7 @@ export function create(
   store: Store,
   data: unknown,
   agent: string,
-  setup: Pick<Work, 'workflow' | 'reuse' | 'source'> = {},
+  setup: Pick<Work, 'workflow' | 'reuse' | 'source' | 'predecessor'> = {},
 ) {
   const d = parse(createSchema, data)
   const source = { agent, at: new Date().toISOString() }
@@ -68,7 +68,7 @@ export function context(store: Store, query?: string) {
   const handoff =
     '请在项目 ' +
     store.project.id +
-    ' 运行 caw context ' +
+    ' 运行 caw summary，再运行 caw context ' +
     work.id +
     ' --json，核对项目、授权、状态和输入变化后再继续。'
   return {
@@ -98,7 +98,8 @@ export function update(store: Store, key: string, data: unknown) {
   return store.save(key, change.expected, (original) => {
     if (!original) throw new CawError('NOT_FOUND', '工作线不存在')
     const work = structuredClone(original)
-    if (work.workflow?.stage === 'done') throw new CawError('FINISHED', '流程已结束')
+    if (work.status === 'closed' || work.status === 'completed' || work.workflow?.stage === 'done')
+      throw new CawError('FINISHED', '流程已结束')
     switch (change.action) {
       case 'priority':
         work.priority = change.priority

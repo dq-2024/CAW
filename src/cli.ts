@@ -5,13 +5,14 @@ import { parseArgs } from 'node:util'
 import { CawError, json } from './model.js'
 import { init, Store } from './store.js'
 import { create, context, update } from './core.js'
-import { workflowUpdate } from './workflow.js'
+import { workflowUpdate, previewRevision } from './workflow.js'
 import { attachReceipt, envelope } from './release.js'
 
 const help = `caw · 本地工作线交接
 
   init [项目名称]
   ui [--workspace <个人目录>] [--port <端口>] [--demo]
+  summary [--json] [--stdin]  项目动态摘要与交接基线
   project [--stdin]       项目概览、历史与文档分类
   templates
   idea [id] [--stdin]     Explore · 记录、暂缓、放弃、重启或立项
@@ -25,7 +26,7 @@ const help = `caw · 本地工作线交接
   list
   context [id 或关键词]
   checkpoint <id> --stdin
-  configure|decision <id> --stdin
+  configure|decision|revise|close|ack-change <id> --stdin
   advance|request-release <id> --expected <token>
   release-envelope <id>  （仅测试产物，含文件内容）
   attach-receipt <id> --expected <token> --stdin
@@ -62,7 +63,11 @@ async function run() {
     },
   })
   if (!cmd || o.help || cmd === 'help') return help
-  if (rest.length || (cmd !== 'priority' && arg) || (['project', 'list'].includes(cmd) && key))
+  if (
+    rest.length ||
+    (cmd !== 'priority' && arg) ||
+    (['project', 'summary', 'list'].includes(cmd) && key)
+  )
     throw new CawError('USAGE', '多余参数，请查看 --help')
   const root = resolve(o.root ?? '.')
   if (cmd === 'ui') {
@@ -99,6 +104,17 @@ async function run() {
     if (cmd === 'build' || cmd === 'change') return startWork(home, root, key, cmd, body)
   }
   const store = new Store(root)
+  if (cmd === 'summary') {
+    if (o.stdin)
+      return (await import('./summary.js')).anchorProject(
+        store,
+        json(readFileSync(0, 'utf8'), 'stdin'),
+      )
+    const view = (await import('./workspace.js')).projectView(store)
+    return o.json
+      ? { projectId: store.project.id, token: view.metadata.token, ...view.summary }
+      : view.summary.text
+  }
   if (cmd === 'project') return (await import('./project.js')).projectCommand(store, !!o.stdin)
   if (cmd === 'list') return store.list()
   if (cmd === 'context') {
@@ -106,7 +122,7 @@ async function run() {
     if (o.json) return ctx
     const { project, work: w, review: r } = ctx
     const scope =
-      w.status === 'completed'
+      w.status === 'completed' || w.status === 'closed'
         ? '工作线已结束'
         : w.status === 'paused' || w.status === 'pauseRequested'
           ? '暂停期间不可实施'
@@ -182,6 +198,9 @@ async function run() {
         },
         o.agent ?? 'user',
       )
+    case 'revise':
+    case 'ack-change':
+    case 'close':
     case 'configure':
     case 'decision':
     case 'checkpoint': {
@@ -189,6 +208,8 @@ async function run() {
       const body = json(readFileSync(0, 'utf8'), 'stdin')
       if (!body || typeof body !== 'object' || Array.isArray(body) || 'action' in body)
         throw new CawError('INVALID_DATA', '需要不含 action 的进展对象')
+      if (cmd === 'revise' && !('binding' in body))
+        return previewRevision(store, key, { ...body, action: cmd })
       const apply = cmd === 'checkpoint' ? update : workflowUpdate
       return apply(store, key, { ...body, action: cmd })
     }

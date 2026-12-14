@@ -1,8 +1,10 @@
+import { gates } from './workflow.js'
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { z } from 'zod'
 import {
   briefSchema,
+  auditItem,
   CawError,
   classification,
   digest,
@@ -18,6 +20,13 @@ import { track } from './changes.js'
 
 const text = z.string().trim().min(1)
 const input = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('checklist'),
+    expected: digest,
+    items: z.array(auditItem),
+    reason: text,
+    source: text,
+  }),
   z.strictObject({
     action: z.literal('brief'),
     expected: digest,
@@ -85,7 +94,29 @@ export function editProject(store: Store, data: unknown) {
     const p = parse(projectSchema, json(raw ?? '', file))
     if (p.id !== store.project.id || projectToken(p) !== change.expected)
       throw new CawError('CONFLICT', '项目资料已变化，请刷新后核对')
-    if (change.action === 'classify') {
+    if (change.action === 'checklist') {
+      if (!p.adoption) throw new CawError('INVALID_STATE', '此项目没有接管记录')
+      const old = p.adoption.checklist ?? []
+      if (
+        old.some((o) => !change.items.some((i) => i.area === o.area)) ||
+        new Set(change.items.map((i) => i.area)).size !== change.items.length
+      )
+        throw new CawError('INVALID_DATA', '清单需保留原有事项且名称唯一')
+      const diff = change.items.filter(
+        (i) => !old.some((x) => JSON.stringify(x) === JSON.stringify(i)),
+      )
+      if (!diff.length) throw new CawError('INVALID_DATA', '清单无变化')
+      p.adoption.checklist = change.items
+      ;(p.events ??= []).push({
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        type: '项目更新',
+        title:
+          '接管核对 · ' + diff.map((i) => i.area + ' · ' + i.status + ' · ' + i.note).join('、'),
+        reason: change.reason,
+        source: change.source,
+      })
+    } else if (change.action === 'classify') {
       const { path, metadata } = change
       if (metadata.lines.some((key) => !store.has(key)))
         throw new CawError('NOT_FOUND', '关联的工作线不存在')
@@ -93,6 +124,19 @@ export function editProject(store: Store, data: unknown) {
         throw new CawError('NOT_FOUND', '找不到里程碑')
       const fingerprint = track(store.root, [path])[0]?.digest
       if (change.content !== fingerprint) throw new CawError('CONFLICT', '文档已变更，请重新核对')
+      const prior = p.documents?.find((d) => d.path === path)
+      ;(p.events ??= []).push({
+        id: randomUUID(),
+        at: new Date().toISOString(),
+        source: '文档索引',
+        type: '项目更新',
+        title: '文档 · ' + path + ' · ' + (prior?.status ?? '未标注') + ' → ' + metadata.status,
+        reason: [metadata.purpose, metadata.version, metadata.milestone, ...metadata.lines]
+          .filter(Boolean)
+          .join(' · '),
+        ref: path,
+        digest: fingerprint,
+      })
       p.documents = [
         ...(p.documents ?? []).filter((d) => d.path !== path),
         { ...metadata, path, digest: fingerprint },
@@ -127,7 +171,28 @@ export function editProject(store: Store, data: unknown) {
       } else {
         const old = p.brief ?? {}
         const next = change.replace ? change.brief : { ...old, ...change.brief }
+        for (const m of old.milestones ?? []) {
+          if (
+            !next.milestones?.some((x) => x.name === m.name) &&
+            p.documents?.some((d) => d.milestone === m.name)
+          )
+            throw new CawError('CONFLICT', '里程碑仍被文档引用，请先调整关联')
+        }
         for (const m of next.milestones ?? []) {
+          for (const id of m.lines ?? []) {
+            const w = store.get(id).work
+            if (
+              m.status === '已完成' &&
+              !old.milestones?.some(
+                (o) => o.name === m.name && o.status === '已完成' && o.lines?.includes(id),
+              ) &&
+              w.workflow &&
+              gates(store.root, w).issues.length
+            )
+              throw new CawError('BLOCKED', '里程碑交付依据需复核 · ' + id)
+            if (m.status === '已完成' && w.status !== 'completed')
+              throw new CawError('BLOCKED', '里程碑还有未完成工作 · ' + id)
+          }
           if (
             m.ref &&
             !old.milestones?.some((o) => o.ref === m.ref) &&
@@ -138,6 +203,11 @@ export function editProject(store: Store, data: unknown) {
         const fields = {
           phase: '阶段',
           goal: '目标',
+          audience: '目标用户',
+          scenario: '使用场景',
+          excluded: '范围外',
+          success: '成功条件',
+          questions: '未决问题',
           focus: '当前重点',
           version: '版本',
           priority: '优先级',
@@ -155,7 +225,18 @@ export function editProject(store: Store, data: unknown) {
                 .map((i) =>
                   typeof i === 'string'
                     ? i
-                    : i.name + ' · ' + i.status + (i.ref ? ' (' + i.ref + ')' : ''),
+                    : [
+                        i.name,
+                        i.status,
+                        i.version,
+                        i.ref,
+                        i.criteria,
+                        i.entry,
+                        i.remaining,
+                        i.lines?.join('/'),
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
                 )
                 .join('、') || '无'
             : String(v ?? '未记录')

@@ -10,7 +10,16 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { CawError, digest, id, json, parse, projectSchema, relativeFile } from './model.js'
+import {
+  CawError,
+  digest,
+  id,
+  json,
+  parse,
+  projectSchema,
+  relativeFile,
+  auditItem,
+} from './model.js'
 import { commit, init, local, sha, Store } from './store.js'
 import { create } from './core.js'
 import { repository, track } from './changes.js'
@@ -22,6 +31,7 @@ const migration = z.strictObject({
   source: text,
   refs: z.array(relativeFile).min(1),
   gaps: z.array(text),
+  checklist: z.array(auditItem).optional(),
   work: z
     .array(z.strictObject({ id, goal: text, next: text, source: text }))
     .refine((rows) => new Set(rows.map((r) => r.id)).size === rows.length),
@@ -134,6 +144,8 @@ export function adopt(directory: string, data?: unknown) {
           refs: definition.refs,
           gaps: definition.gaps,
           migration: confirmation,
+          checklist: definition.checklist,
+          baseline: track(root, [...definition.refs, ...scan.instructions.map((i) => i.path)]),
           state: 'partial',
           resolution: definition.resolution,
         },
@@ -186,6 +198,8 @@ export function adoptionUpdate(directory: string, input: unknown) {
       throw new CawError('CONFLICT', '接管状态已变化')
     const { work, token } = store.get(cmd.line)
     if (token !== cmd.expected) throw new CawError('CONFLICT', '工作线已变化')
+    if (a.checklist?.some((i) => i.status === '待核实' || i.status === '有冲突'))
+      throw new CawError('GAPS', '接管清单仍有未核实事项')
     if (a.gaps.length && !cmd.resolved) throw new CawError('GAPS', '请说明遗留缺口如何解决')
     if (
       track(root, a.refs).some((r) => !r.digest) ||

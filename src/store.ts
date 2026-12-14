@@ -86,7 +86,15 @@ export function commit<T>(file: string, update: (raw?: string) => T) {
 
 export function init(directory: string, name: string, origin?: Project['origin']) {
   const root = realpathSync(directory)
-  const project = parse(projectSchema, { schemaVersion: 1, id: randomUUID(), name, origin })
+  const project = parse(projectSchema, {
+    schemaVersion: 1,
+    id: randomUUID(),
+    name,
+    origin,
+    brief: origin
+      ? { goal: origin.summary, phase: '产品定义', questions: origin.unknowns }
+      : undefined,
+  })
   const dir = local(root, '.caw/work')
   mkdirSync(dir, { recursive: true })
   return commit(local(root, '.caw/project.json'), (existing) => {

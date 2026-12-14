@@ -126,10 +126,7 @@ export function makeDemo() {
       update(s, key, { expected: expected(), action: 'ack-pause', agent })
     }
     if (stage === 'stale') put(artifact, '# 修订后的导出样本\n\n字段顺序已调整，需要重新核对。')
-    if (stage === 'done') {
-      approve('accept')
-      change('advance')
-    }
+
     // Only the isolated demo rewrites event times to simulate earlier work.
     s.save(key, expected(), (w) => {
       const at = new Date(Date.now() - mins * 60000).toISOString()
@@ -143,6 +140,15 @@ export function makeDemo() {
         t.at = at
       return w!
     })
+    if (stage === 'done') {
+      approve('accept')
+      change('advance')
+      s.save(key, expected(), (w) => {
+        const at = w!.lastReport!.at
+        for (const t of [...(w!.transitions ?? []), ...w!.workflow!.history]) t.at = at
+        return w!
+      })
+    }
   }
   const a = project('trail', '山径 · 徒步助手')
   sample(
@@ -284,6 +290,11 @@ export function makeDemo() {
     a,
     {
       phase: 'MVP 开发',
+      audience: '周末徒步者',
+      scenario: '无网络的山路上查看路线',
+      success: '下载区域可离线浏览，轨迹中断后可接续',
+      excluded: '跨设备同步',
+      questions: ['单个下载区域容量上限是多少？'],
       version: 'v0.3',
       priority: 'high',
       goal: '让徒步者在无信号的山路上也能看地图、记轨迹',
@@ -291,8 +302,24 @@ export function makeDemo() {
       next: '确认缓存上限，验收续录流程。',
       risks: ['大范围地图可能占满设备存储。'],
       milestones: [
-        { name: 'M1 · 路线分享', status: '已完成', ref: 'docs/route-share-result.md' },
-        { name: 'M2 · 离线可用', status: '进行中', ref: 'docs/requirements.md' },
+        {
+          name: 'M1 · 路线分享',
+          status: '已完成',
+          version: 'v0.2',
+          lines: ['route-share'],
+          criteria: '封面和曲线可在本地查看',
+          entry: 'docs/route-share-result.md',
+          ref: 'docs/route-share-result.md',
+        },
+        {
+          name: 'M2 · 离线可用',
+          status: '进行中',
+          version: 'v0.3',
+          lines: ['offline-map', 'track'],
+          criteria: '离线浏览已选区域，中断后可继续记录轨迹',
+          remaining: '在山路上复测存储和耗电',
+          ref: 'docs/requirements.md',
+        },
         { name: 'M3 · 路测验收', status: '计划中' },
       ],
     },
@@ -343,5 +370,38 @@ export function makeDemo() {
   const preview = collect(dir, a.root, 'local-check', sampleAsset)
   if ('confirmation' in preview)
     collect(dir, a.root, 'local-check', { ...sampleAsset, confirm: preview.confirmation })
+  commit(local(b.root, '.caw/project.json'), () => {
+    const project = new Store(b.root).project
+    return {
+      ...project,
+      adoption: {
+        source: '演示 · 旧版手工清单',
+        refs: ['README.md'],
+        gaps: ['旧版导出表格兼容性待核对'],
+        migration: sha('demo'),
+        state: 'partial',
+        baseline: [
+          {
+            path: 'README.md',
+            digest: sha('# 潮汐日志\n\n本项目仅用于演示工作台。所有内容均为示例，可自由尝试操作。'),
+          },
+        ],
+        checklist: [
+          {
+            area: '现行需求',
+            source: 'docs/requirements.md',
+            status: '已核实',
+            note: '沿用项目中的产品需求',
+          },
+          {
+            area: '导出兼容性',
+            source: '旧版表格',
+            status: '待核实',
+            note: '比对字段次序和导入结果',
+          },
+        ],
+      },
+    }
+  })
   return dir
 }

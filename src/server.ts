@@ -81,7 +81,7 @@ export function server(space: Workspace, demo = false) {
     return explore(space.directory, '', req.params.id, req.body)
   })
   app.post('/api/projects', async (req) => {
-    if (demo && (req.body as { action?: string })?.action !== 'archive')
+    if (demo && !['archive', 'pin'].includes((req.body as { action?: string })?.action ?? ''))
       throw new CawError('FORBIDDEN', '演示空间不能接入个人项目')
     return space.manage(req.body)
   })

@@ -92,7 +92,15 @@ it('freezes a trimmed template, guards the sequence, and supports local delivery
   expect(() => next()).toThrow(/阻塞/)
   decide('plan', 'reject')
   expect(info().gates!.issues).toContain('plan.reject')
-  decide('plan')
+  expect(() => decide('plan')).toThrow(/改判/)
+  apply('decision', {
+    kind: 'plan',
+    outcome: 'approve',
+    source: 'fixture',
+    reason: '明确改判',
+    binding: info().gates!.bindings.plan,
+    reconsider: true,
+  })
   next()
   expect(info().gates!.issues).toContain('implement.missing')
   decide('implement')

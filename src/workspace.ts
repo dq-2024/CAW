@@ -1,3 +1,4 @@
+import { summarize, anchorProject } from './summary.js'
 import { editProject, readProject } from './project.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, readdirSync } from 'node:fs'
@@ -6,7 +7,7 @@ import { z } from 'zod'
 import { CawError, id, json, parse, relativeFile, type Work } from './model.js'
 import { commit, local, sha, Store } from './store.js'
 import { inspect, repository } from './changes.js'
-import { gates, workflowUpdate } from './workflow.js'
+import { gates, workflowUpdate, previewRevision } from './workflow.js'
 import { update } from './core.js'
 
 const entry = z.strictObject({
@@ -15,10 +16,17 @@ const entry = z.strictObject({
   name: z.string(),
   root: z.string().refine(isAbsolute),
   archived: z.boolean(),
+  pinned: z.boolean().optional(),
 })
 type Entry = z.infer<typeof entry>
 const index = z.strictObject({ schemaVersion: z.literal(1), projects: z.array(entry) })
 const manageSchema = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('pin'),
+    key: z.uuid(),
+    pinned: z.boolean(),
+    version: z.string(),
+  }),
   z.strictObject({
     action: z.literal('register'),
     root: z.string().refine(isAbsolute),
@@ -66,6 +74,7 @@ export function lineData(store: Store, key: string, git: ReturnType<typeof repos
 }
 type Line = ReturnType<typeof lineData>
 export type Card = Entry & {
+  summary?: ReturnType<typeof summarize>
   metadata?: ReturnType<typeof readProject>
   origin?: Store['project']['origin']
   adoption?: Store['project']['adoption']
@@ -77,6 +86,30 @@ export type Card = Entry & {
   dirty: number
 }
 
+export function projectView(store: Store) {
+  const git = repository(store.root)
+  const lines: Line[] = [],
+    errors: string[] = []
+  for (const key of store.keys()) {
+    try {
+      lines.push(lineData(store, key, git))
+    } catch (e) {
+      errors.push(key + ' · ' + (e as Error).message)
+    }
+  }
+  return {
+    metadata: readProject(store),
+    name: store.project.name,
+    origin: store.project.origin,
+    adoption: store.project.adoption,
+    branch: git.branch,
+    head: git.head,
+    dirty: git.dirty.length,
+    lines,
+    errors,
+    summary: summarize(store, lines, git, errors),
+  }
+}
 function card(p: Entry): Card {
   const result: Card = {
     ...p,
@@ -90,21 +123,7 @@ function card(p: Entry): Card {
   if (p.archived) return result
   try {
     const store = connected(p)
-    result.metadata = readProject(store)
-    result.name = store.project.name
-    result.origin = store.project.origin
-    result.adoption = store.project.adoption
-    const git = repository(store.root)
-    result.branch = git.branch
-    result.head = git.head
-    result.dirty = git.dirty.length
-    for (const key of store.keys()) {
-      try {
-        result.lines.push(lineData(store, key, git))
-      } catch (e) {
-        result.errors.push(key + ' · ' + (e as Error).message)
-      }
-    }
+    Object.assign(result, projectView(store))
   } catch (e) {
     result.offline = true
     result.errors.push(e instanceof CawError ? e.message : '项目目录不可访问')
@@ -137,6 +156,8 @@ function documents(store: Store) {
       const artifact = work.workflow?.snapshot.artifact
       const refs = [
         work.workflow?.snapshot.plan,
+        ...(work.workflow?.revisions?.map((r) => r.previous.plan) ?? []),
+        ...(work.workflow?.snapshot.required ?? []),
         artifact && existsSync(local(store.root, artifact)) ? artifact : undefined,
         ...work.decisions.map((d) => d.ref),
         ...work.baseline.inputs.map((i) => i.path),
@@ -161,6 +182,7 @@ function describe(store: Store, lines: Work[], path: string, digest: string) {
     (w) =>
       w.workflow?.snapshot.plan === path ||
       w.workflow?.snapshot.artifact === path ||
+      w.workflow?.snapshot.required?.includes(path) ||
       w.decisions.some((x) => x.ref === path) ||
       w.baseline.inputs.some((x) => x.path === path),
   )
@@ -211,7 +233,8 @@ export class Workspace {
       const projects = current.projects
       const item = cmd.action === 'register' ? undefined : projects.find((p) => p.key === cmd.key)
       if (cmd.action !== 'register' && !item) throw new CawError('NOT_FOUND', '未知工作副本')
-      if (cmd.action === 'archive') item!.archived = cmd.archived
+      if (cmd.action === 'pin') item!.pinned = cmd.pinned
+      else if (cmd.action === 'archive') item!.archived = cmd.archived
       else {
         if (!existsSync(cmd.root)) throw new CawError('OFFLINE', '找不到项目目录')
         const s = new Store(cmd.root)
@@ -304,13 +327,23 @@ export class Workspace {
   }
   edit(key: string, input: unknown) {
     const { store, cmd } = this.writable(key, input)
-    return editProject(store, cmd.change)
+    return cmd.change.action === 'anchor'
+      ? anchorProject(store, cmd.change)
+      : editProject(store, cmd.change)
   }
   act(key: string, line: string, input: unknown) {
     const { store, cmd } = this.writable(key, input)
     const action = cmd.change.action
     const target = parse(id, line)
-    if (action === 'decision' || action === 'advance')
+    if (action === 'revise' && !('binding' in cmd.change))
+      return previewRevision(store, target, cmd.change)
+    if (
+      action === 'decision' ||
+      action === 'advance' ||
+      action === 'close' ||
+      action === 'ack-change' ||
+      action === 'revise'
+    )
       return workflowUpdate(store, target, cmd.change)
     if (action === 'pause' || action === 'resume' || action === 'priority')
       return update(store, target, cmd.change)

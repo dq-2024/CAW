@@ -4,7 +4,18 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from '
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { z } from 'zod'
-import { CawError, digest, id, json, parse, relativeFile, reusable, template } from './model.js'
+import {
+  CawError,
+  digest,
+  id,
+  json,
+  parse,
+  relativeFile,
+  reusable,
+  template,
+  basisList,
+  rigor,
+} from './model.js'
 import { commit, init, local, sha, Store } from './store.js'
 import { create } from './core.js'
 import { Workspace } from './workspace.js'
@@ -21,6 +32,8 @@ const event = z.strictObject({
   evidence: z.array(text).default([]),
   unknowns: z.array(text).default([]),
   summary: text.optional(),
+  privateQuestions: z.array(text).optional(),
+  resolvedQuestions: z.array(text).optional(),
 })
 const idea = z.strictObject({
   schemaVersion: z.literal(1),
@@ -91,6 +104,19 @@ export function explore(home: string, root: string, key: string, data: unknown) 
     }
     if (entry.action === 'promote') {
       if (!entry.summary) throw new CawError('INVALID_DATA', '立项需要确认后的公开摘要')
+      const questions = [...new Set(value.history.flatMap((h) => h.unknowns))]
+      const classified = [
+        ...entry.unknowns,
+        ...(entry.privateQuestions ?? []),
+        ...(entry.resolvedQuestions ?? []),
+      ]
+      if (
+        questions.some((q) => !classified.includes(q)) ||
+        new Set(classified).size !== classified.length
+      )
+        throw new CawError('UNRESOLVED', '请逐项指定带入项目、仅留个人空间或已解决的未决问题', {
+          questions,
+        })
       const origin = {
         idea: key,
         summary: entry.summary,
@@ -161,7 +187,11 @@ const kickoff = z.strictObject({
   next: text,
   plan: relativeFile,
   artifact: relativeFile,
-  authorization: text,
+  authorization: text.optional(),
+  required: basisList.optional(),
+  references: basisList.optional(),
+  rigor: rigor.default('standard'),
+  from: id.optional(),
   checks: template.shape.checks.optional(),
   delivery: template.shape.delivery.default('local'),
   source: text,
@@ -188,10 +218,27 @@ export function startWork(
     : undefined
   if (imported && version(imported) !== cmd.assetVersion)
     throw new CawError('CONFLICT', '请核对资产并提供当前 assetVersion')
-  const defaults = imported?.content.checks ?? templates[kind].checks
+  const base = templates[kind].checks
+  const defaults =
+    imported?.content.checks ??
+    (cmd.rigor === 'strict'
+      ? [...base, 'recovery', 'boundary']
+      : cmd.rigor === 'light'
+        ? ['smoke']
+        : base)
+  const predecessor = cmd.from ? store.get(cmd.from) : undefined
+  if (predecessor && kind !== 'change') throw new CawError('INVALID_DATA', '请用 Change 接续旧工作')
+  const required = cmd.required ?? []
+  if (required.includes(cmd.plan) || required.includes(cmd.artifact))
+    throw new CawError('INVALID_DATA', '方案、必需依据与产物不能重复')
+  const inputs = track(store.root, [cmd.plan, ...required, ...(cmd.references ?? [])])
+  if (inputs.slice(0, 1 + required.length).some((i) => !i.digest))
+    throw new CawError('MISSING_INPUT', '缺少方案或必需依据')
   const checks = cmd.checks ?? defaults
   const snapshot = parse(template, {
     name: kind,
+    required: cmd.required,
+    rigor: cmd.rigor,
     version: 1,
     plan: cmd.plan,
     artifact: cmd.artifact,
@@ -205,13 +252,23 @@ export function startWork(
     id: parse(id, key),
     goal: cmd.goal,
     next: cmd.next,
-    mode: 'implement',
+    mode: cmd.authorization ? 'implement' : 'discuss',
     authorization: cmd.authorization,
-    inputs: [cmd.plan],
+    inputs: inputs.map((i) => i.path),
     decisions: cmd.impact ? [{ summary: cmd.impact, ref: cmd.plan }] : [],
   }
   const preview = {
     project: store.project.id,
+    inputs,
+    approvals: ['方案确认', '独立实施授权', '人工验收'],
+    predecessor: predecessor
+      ? {
+          id: predecessor.work.id,
+          goal: predecessor.work.goal,
+          progress: predecessor.work.progress,
+          token: predecessor.token,
+        }
+      : undefined,
     source: cmd.source,
     work,
     snapshot,
@@ -225,6 +282,9 @@ export function startWork(
   if (cmd.confirm !== confirmation)
     throw new CawError('CONFLICT', '工作线或方案有变化，重新预览后再创建')
   return create(store, work, cmd.source, {
+    predecessor: predecessor
+      ? { id: predecessor.work.id, revision: predecessor.work.revision }
+      : undefined,
     workflow: { snapshot, stage: 'plan', history: [] },
     reuse,
     source: cmd.source,

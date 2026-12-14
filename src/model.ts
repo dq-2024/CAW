@@ -68,11 +68,16 @@ const evidence = evidenceInput
   .extend({ inputs: z.array(tracked).min(1), source: report })
   .extend({ scopeDigest: digest.optional() })
 export const approvalKind = z.enum(['plan', 'implement', 'accept'])
+export const basisList = z.array(relativeFile).refine((xs) => new Set(xs).size === xs.length)
+export const rigor = z.enum(['light', 'standard', 'strict'])
+export const remedy = z.enum(['evidence', 'rework', 'scope'])
 export const template = z.strictObject({
   name: id,
   version: z.int().positive(),
   plan: relativeFile,
   artifact: relativeFile,
+  required: basisList.optional(),
+  rigor: rigor.optional(),
   checks: z
     .array(id)
     .min(1)
@@ -81,10 +86,29 @@ export const template = z.strictObject({
 })
 const workflow = z.strictObject({
   snapshot: template,
+  originalScope: z
+    .strictObject({ mode: z.literal('discuss'), authorization: text.optional() })
+    .optional(),
+  revisions: z
+    .array(
+      z.strictObject({
+        previous: template,
+        at: z.iso.datetime(),
+        reason: text,
+        source: text,
+        revision: z.int(),
+      }),
+    )
+    .optional(),
+  retestFrom: z.int().nonnegative().optional(),
   stage: z.enum(['plan', 'implement', 'verify', 'accept', 'release', 'done']),
   history: z.array(
     z.strictObject({
       kind: approvalKind,
+      remedy: remedy.optional(),
+      previousRetest: z.int().nonnegative().optional(),
+      reconsider: z.boolean().optional(),
+      authorization: text.optional(),
       outcome: z.enum(['approve', 'reject', 'revoke']),
       reason: text,
       source: text,
@@ -121,10 +145,21 @@ export const markdownPath = relativeFile.refine(
   (p) => /\.md$/i.test(p) && !p.split('/').some((c) => c.startsWith('.')),
   '需要项目内非隐藏 Markdown 路径',
 )
+export const auditItem = z.strictObject({
+  area: text,
+  source: text,
+  status: z.enum(['待核实', '有冲突', '已核实', '不适用']),
+  note: text,
+})
 export const briefSchema = z.strictObject({
   phase: z.enum(phases).optional(),
   version: text.optional(),
   goal: text.optional(),
+  audience: text.optional(),
+  scenario: text.optional(),
+  excluded: text.optional(),
+  success: text.optional(),
+  questions: z.array(text).optional(),
   focus: text.optional(),
   next: text.optional(),
   priority: priority.optional(),
@@ -133,6 +168,14 @@ export const briefSchema = z.strictObject({
     .array(
       z.strictObject({
         name: text,
+        version: text.optional(),
+        criteria: text.optional(),
+        entry: text.optional(),
+        remaining: text.optional(),
+        lines: z
+          .array(id)
+          .refine((a) => new Set(a).size === a.length)
+          .optional(),
         status: z.enum(['计划中', '进行中', '已完成', '暂缓']),
         ref: markdownPath.optional(),
       }),
@@ -164,6 +207,17 @@ export const projectSchema = z.strictObject({
   id: z.uuid(),
   name: text,
   brief: briefSchema.optional(),
+  anchor: z
+    .strictObject({
+      at: z.iso.datetime(),
+      head: z.string().nullable(),
+      branch: z.string().nullable(),
+      dirty: digest,
+      files: z.array(tracked),
+      lines: z.record(id, z.int()),
+      events: z.int().nonnegative().optional(),
+    })
+    .optional(),
   events: z.array(eventSchema).optional(),
   documents: z.array(classification.extend({ path: markdownPath, digest })).optional(),
   origin: z
@@ -175,6 +229,8 @@ export const projectSchema = z.strictObject({
       refs: z.array(relativeFile),
       gaps: z.array(text),
       migration: digest,
+      checklist: z.array(auditItem).optional(),
+      baseline: z.array(tracked).optional(),
       state: z.enum(['partial', 'verified']),
       resolution: text.optional(),
       verification: z
@@ -201,7 +257,7 @@ export const createSchema = z
   })
   .refine((d) => d.mode !== 'implement' || d.authorization, '实施模式必须记录本次用户授权依据')
 
-const workStatus = z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed'])
+const workStatus = z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed', 'closed'])
 export const workSchema = z.strictObject({
   schemaVersion: z.literal(1),
   projectId: z.uuid(),
@@ -210,6 +266,15 @@ export const workSchema = z.strictObject({
   next: text,
   priority,
   workflow: workflow.optional(),
+  predecessor: z.strictObject({ id, revision: z.int().positive() }).optional(),
+  reviews: z
+    .array(
+      z.strictObject({ fingerprint: digest, reason: text, source: text, at: z.iso.datetime() }),
+    )
+    .optional(),
+  closure: z
+    .strictObject({ reason: text, source: text, at: z.iso.datetime(), successor: id.optional() })
+    .optional(),
   reuse: reusable.extend({ asset: id, version: digest }).optional(),
   source: text.optional(),
   revision: z.int().positive(),
