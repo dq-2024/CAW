@@ -17,7 +17,7 @@ function git(cwd: string, args: string[]) {
   }
 }
 
-function repository(root: string) {
+export function repository(root: string) {
   const raw = git(root, ['status', '--porcelain=v1', '--no-renames', '-z', '-uall', '--', '.'])
   if (raw === null) return { available: false, head: null, branch: null, dirty: [] }
   const head = git(root, ['rev-parse', '--verify', 'HEAD'])?.trim() ?? null
@@ -50,15 +50,20 @@ export function snapshot(root: string, paths: string[]): Baseline {
 function compare(before: Tracked[], now: Map<string, string | null>) {
   return before.map(({ path, digest }) => {
     const current = now.get(path)
-    if (current == null) return { path, state: 'missing' }
-    if (digest === null) return { path, state: 'unknown' }
-    return { path, state: current === digest ? 'same' : 'changed' }
+    const state =
+      current == null
+        ? 'missing'
+        : digest === null
+          ? 'unknown'
+          : current === digest
+            ? 'same'
+            : 'changed'
+    return { path, state, previous: digest, current: current ?? null }
   })
 }
 
-export function inspect(root: string, work: Work) {
+export function inspect(root: string, work: Work, gitState = repository(root)) {
   const { baseline, evidence } = work
-  const gitState = repository(root)
   const decisions = work.decisions.flatMap((d) =>
     d.ref ? [{ path: d.ref, digest: d.digest ?? null }] : [],
   )

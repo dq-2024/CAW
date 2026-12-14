@@ -1,0 +1,619 @@
+import { useState, useEffect, useRef } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ArrowLeft,
+  Layers3,
+  LayoutDashboard,
+  Inbox,
+  Bot,
+  TriangleAlert,
+  FolderKanban,
+  Archive,
+  Plus,
+  Search,
+  RefreshCw,
+  ChevronRight,
+  GitBranch,
+  Folder,
+  Command,
+  Pause,
+  Activity,
+  CheckCircle2,
+  CircleDot,
+  PanelLeft,
+  BookOpen,
+  Monitor,
+  Compass,
+  Waves,
+  Boxes,
+  Undo2,
+  Unplug,
+  FolderOpen,
+} from 'lucide-react'
+import {
+  api,
+  time,
+  state,
+  values,
+  needs,
+  priority,
+  type Space,
+  type Project,
+  type Item,
+} from './data.js'
+import { Reader } from './reader.js'
+import { Dialog, Details, Status, type Modal } from './details.js'
+import './style.css'
+type Page = 'home' | 'inbox' | 'agent' | 'blocked' | 'manage' | 'project' | 'docs'
+const icons = [Compass, Waves, Boxes, Folder]
+const nav = {
+  home: '工作概览',
+  inbox: '待我处理',
+  agent: '待 Agent 处理',
+  blocked: '异常与阻塞',
+  manage: '项目管理',
+  project: '工作线',
+  docs: '项目文档',
+}
+function ProjectIcon({ i }: { i: number }) {
+  const Icon = icons[i % icons.length] ?? Folder
+  return (
+    <span className={'project-icon p' + (i % 4)}>
+      <Icon />
+    </span>
+  )
+}
+function App() {
+  const [data, setData] = useState<Space>()
+  const [page, setPage] = useState<Page>('home')
+  const [projectKey, choose] = useState('')
+  const [selected, pick] = useState('')
+  const [filter, filterBy] = useState('all')
+  const [query, search] = useState('')
+  const [path, setPath] = useState('')
+  const [returnPage, origin] = useState<Page>('project')
+  const [dialog, ask] = useState<Modal>()
+  const [error, fail] = useState('')
+  const [toast, notify] = useState('')
+  const [mobile, show] = useState(false)
+  const [menu, toggle] = useState(false)
+  const [busy, wait] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const seq = useRef(0)
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => notify(''), 3000)
+    return () => clearTimeout(t)
+  }, [toast])
+  async function refresh() {
+    const n = ++seq.current
+    try {
+      const d = await api<Space>('workspace')
+      if (n === seq.current) {
+        setData(d)
+        fail('')
+      }
+    } catch (e) {
+      if (n === seq.current) fail((e as Error).message)
+    }
+  }
+  useEffect(() => {
+    void refresh()
+    const focus = () => {
+      if (!document.hidden) void refresh()
+    }
+    const hot = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+        e.preventDefault()
+        input.current?.focus()
+      }
+    }
+    const interval = setInterval(focus, 30000)
+    window.addEventListener('focus', focus)
+    window.addEventListener('keydown', hot)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('keydown', hot)
+    }
+  }, [])
+  if (!data)
+    return (
+      <div className="empty">
+        {error || '正在打开工作空间…'}
+        {error && (
+          <button className="text" onClick={refresh}>
+            重新连接
+          </button>
+        )}
+      </div>
+    )
+  const projects = data.projects
+  const available = projects.filter((p) => !p.archived && !p.offline)
+  const project = available.find((p) => p.key === projectKey)
+  const all = available.flatMap(values)
+  const queue = all.filter((i) => needs(i.line))
+  const delegated = all.filter((i) => state(i.line) === 'agent')
+  const blocked = all.filter((i) => state(i.line) === 'blocked')
+  const base =
+    page === 'project' || page === 'docs'
+      ? project
+        ? values(project)
+        : []
+      : page === 'inbox'
+        ? queue
+        : page === 'agent'
+          ? delegated
+          : page === 'blocked'
+            ? blocked
+            : all
+  const visible = base
+    .filter(({ project: p, line: l }) => {
+      const match =
+        filter === 'all' ||
+        (filter === 'pending' && needs(l)) ||
+        (filter === 'agent' && state(l) === 'agent') ||
+        (filter === 'blocked' && state(l) === 'blocked') ||
+        (filter === 'active' && ['active', 'ready'].includes(state(l))) ||
+        (filter === 'paused' && ['paused', 'pauseRequested'].includes(state(l))) ||
+        (filter === 'done' && state(l) === 'completed')
+      return (
+        match &&
+        (l.work.goal + ' ' + l.work.id + ' ' + p.name)
+          .toLowerCase()
+          .includes(query.trim().toLowerCase())
+      )
+    })
+    .sort(
+      (a, b) =>
+        Number(needs(b.line)) - Number(needs(a.line)) ||
+        (Date.parse(b.line.work.lastReport?.at ?? '') || 0) -
+          (Date.parse(a.line.work.lastReport?.at ?? '') || 0),
+    )
+  const keyOf = (i: Item) => i.project.key + ':' + i.line.work.id
+  const current = visible.find((i) => keyOf(i) === selected) ?? visible[0]
+  const duplicates = (p: Project) => available.filter((o) => o.projectId === p.projectId).length > 1
+  const select = (i: Item) => {
+    pick(keyOf(i))
+    choose(i.project.key)
+    show(true)
+  }
+  const go = (next: Page, p?: Project) => {
+    setPage(next)
+    choose(p?.key ?? '')
+    filterBy('all')
+    search('')
+    pick('')
+    show(false)
+    toggle(false)
+  }
+  const doc = (path: string, p: Project) => {
+    if (current) pick(keyOf(current))
+    origin(page)
+    setPath(path)
+    choose(p.key)
+    setPage('docs')
+  }
+  const act = async (change: object) => {
+    if (!current) return
+    const { project: p, line: l } = current
+    try {
+      await api('projects/' + p.key + '/work/' + l.work.id, {
+        version: data.version,
+        head: p.head,
+        branch: p.branch,
+        change: { ...change, expected: l.token },
+      })
+      pick(keyOf(current))
+      notify(l.work.goal + ' · 已保存至工作线')
+      await refresh()
+    } catch (e) {
+      fail((e as Error).message)
+      throw e
+    }
+  }
+  const manage = async (change: object) => {
+    await api('projects', { version: data.version, ...change })
+  }
+  const register = (p?: Project) =>
+    ask({
+      title: p ? '重新定位' : '登记项目',
+      detail: '输入已通过 caw init 初始化的本地项目绝对路径。每个工作副本单独登记。',
+      field: '项目目录',
+      initial: p?.root,
+      confirm: p ? '核对并保存' : '登记项目',
+      run: (root) =>
+        manage(p ? { action: 'relocate', key: p.key, root } : { action: 'register', root }),
+    })
+  const first = available[0]
+  const title = page === 'project' || page === 'docs' ? (project?.name ?? '项目不可用') : nav[page]
+  const metrics = [
+    { id: 'pending', label: '待我处理', icon: Inbox, n: queue.length },
+    {
+      id: 'active',
+      label: '推进中',
+      icon: Activity,
+      n: all.filter((i) => ['active', 'ready'].includes(state(i.line))).length,
+    },
+    {
+      id: 'paused',
+      label: '已暂停',
+      icon: Pause,
+      n: all.filter((i) => state(i.line).startsWith('pause')).length,
+    },
+    {
+      id: 'done',
+      label: '已完成',
+      icon: CheckCircle2,
+      n: all.filter((i) => state(i.line) === 'completed').length,
+    },
+  ]
+  const navbtn = (name: Page, Icon: typeof Inbox, n?: number) => (
+    <button className={'nav ' + (page === name ? 'chosen' : '')} onClick={() => go(name)}>
+      <Icon />
+      {nav[name]}
+      {n !== undefined && <em>{n}</em>}
+    </button>
+  )
+  return (
+    <div className={'app ' + (menu ? 'menu ' : '') + (mobile && current ? 'mobile-details' : '')}>
+      {menu && <button className="shade" aria-label="收起导航" onClick={() => toggle(false)} />}
+      <nav>
+        <div className="brand">
+          <div>
+            <Layers3 />
+          </div>
+          CAW <small>WORKSPACE</small>
+        </div>
+        {navbtn('home', LayoutDashboard)}
+        {navbtn('inbox', Inbox, queue.length)}
+        {navbtn('agent', Bot, delegated.length)}
+        {navbtn('blocked', TriangleAlert, blocked.length)}
+        <div className="section flex">
+          项目{' '}
+          <button title="管理项目" className="icon" onClick={() => go('manage')}>
+            <FolderKanban />
+          </button>
+        </div>
+        <div className="project-list">
+          {projects
+            .filter((p) => !p.archived)
+            .map((p) => (
+              <button
+                title={p.root}
+                key={p.key}
+                className={
+                  'nav ' +
+                  (p.key === projectKey && ['project', 'docs'].includes(page) ? 'chosen' : '')
+                }
+                onClick={() => go(p.offline ? 'manage' : 'project', p)}
+              >
+                <ProjectIcon i={projects.indexOf(p)} />
+                <span className="truncate">
+                  {p.name}
+                  {projects.filter((t) => t.projectId === p.projectId).length > 1 && (
+                    <small>{p.branch ?? p.root}</small>
+                  )}
+                </span>
+                {p.offline ? <Unplug /> : <small>{p.lines.length}</small>}
+              </button>
+            ))}
+        </div>
+        {!data.demo && (
+          <button className="nav add" onClick={() => register()}>
+            <Plus />
+            登记项目
+          </button>
+        )}
+        <div className="navbottom">
+          {navbtn('manage', FolderKanban)}
+          <div className="device">
+            <Monitor />
+            <span>
+              本机工作空间<small>{data.demo ? '临时演示数据' : '127.0.0.1'}</small>
+            </span>
+            <i />
+          </div>
+        </div>
+      </nav>
+      <main>
+        <header>
+          <button aria-label="展开导航" className="mobile icon" onClick={() => toggle(true)}>
+            <PanelLeft />
+          </button>
+          <span className="crumb">
+            工作空间 <ChevronRight />
+          </span>
+          <strong>{title}</strong>
+          {page === 'docs' && (
+            <>
+              <ChevronRight />
+              文档
+            </>
+          )}
+          {data.demo && <small className="demo">演示</small>}
+          <div className="spacer" />
+          <span className="synced">
+            刷新于 {new Date(data.at).toLocaleTimeString('zh-CN', { hour12: false })}
+          </span>
+          <button
+            className="icon"
+            aria-label="刷新工作空间"
+            onClick={async () => {
+              wait(true)
+              await refresh()
+              wait(false)
+            }}
+          >
+            <RefreshCw className={busy ? 'spin' : ''} />
+          </button>
+        </header>
+        {error && (
+          <div className="notice" role="alert">
+            {error}{' '}
+            <button className="text" onClick={refresh}>
+              刷新
+            </button>
+          </div>
+        )}
+        {(page === 'project' || page === 'docs') && !project ? (
+          <div className="empty">
+            当前工作副本已失联或归档。
+            <button className="button" onClick={() => go('manage')}>
+              管理项目
+            </button>
+          </div>
+        ) : page === 'docs' && project ? (
+          <Reader
+            key={project.key}
+            project={project}
+            path={path}
+            onPath={setPath}
+            back={() => setPage(returnPage)}
+            tick={data.at}
+          />
+        ) : (
+          <div className="content">
+            <div className="flex hero">
+              <div>
+                <h1>{title}</h1>
+                {project && page === 'project' ? (
+                  <small title={project.root}>
+                    <GitBranch />
+                    {project.branch ?? project.head?.slice(0, 8) ?? '本地目录'} · {project.root}
+                  </small>
+                ) : (
+                  <small>
+                    {page === 'manage'
+                      ? '登记、归档和定位本地工作副本'
+                      : available.length + ' 个项目 · ' + all.length + ' 条工作线'}
+                  </small>
+                )}
+              </div>
+              {page === 'manage' ? (
+                !data.demo && (
+                  <button className="button primary" onClick={() => register()}>
+                    <Plus />
+                    登记项目
+                  </button>
+                )
+              ) : page === 'project' && project ? (
+                <button className="button" onClick={() => doc('', project)}>
+                  <BookOpen />
+                  项目文档
+                </button>
+              ) : (
+                <label className="search">
+                  <Search />
+                  <input
+                    ref={input}
+                    aria-label="搜索工作线"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                    placeholder="搜索项目或工作线"
+                  />
+                  <kbd>
+                    <Command />K
+                  </kbd>
+                </label>
+              )}
+            </div>
+            {page === 'manage' ? (
+              <div className="manage">
+                {projects.map((p, i) => (
+                  <div key={p.key} className="manage-row">
+                    <ProjectIcon i={i} />
+                    <div className="spacer">
+                      <strong>{p.name}</strong>
+                      <small>{p.root}</small>
+                      {p.errors.map((e) => (
+                        <p className="notice" key={e}>
+                          {e}
+                        </p>
+                      ))}
+                    </div>
+                    <span>{p.archived ? '已归档' : p.offline ? '失联' : (p.branch ?? '本地')}</span>
+                    {!data.demo && (
+                      <button className="button" onClick={() => register(p)}>
+                        <FolderOpen />
+                        重新定位
+                      </button>
+                    )}
+                    <button
+                      className="button"
+                      onClick={() =>
+                        ask({
+                          title: p.archived ? '恢复项目' : '归档项目',
+                          detail: p.name + ' · 只调整个人清单，项目文件保持原样。',
+                          confirm: '确认',
+                          run: () =>
+                            manage({ action: 'archive', key: p.key, archived: !p.archived }),
+                        })
+                      }
+                    >
+                      {p.archived ? <Undo2 /> : <Archive />}
+                      {p.archived ? '恢复' : '归档'}
+                    </button>
+                  </div>
+                ))}
+                {!projects.length && (
+                  <div className="empty">先在项目目录运行 caw init，再登记项目。</div>
+                )}
+              </div>
+            ) : (
+              <>
+                {page === 'home' && (
+                  <div className="metrics">
+                    {metrics.map(({ id, label, n, icon: Icon }) => (
+                      <button
+                        key={id}
+                        className={id + ' ' + (filter === id ? 'on' : '')}
+                        onClick={() => {
+                          filterBy(filter === id ? 'all' : id)
+                          pick('')
+                          show(false)
+                        }}
+                      >
+                        <span className="metric-icon">
+                          <Icon />
+                        </span>
+                        <span>{label}</span>
+                        <b>{n}</b>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {page === 'project' &&
+                  project?.errors.map((e) => (
+                    <div key={e} className="notice">
+                      {e}
+                    </div>
+                  ))}
+                {!first ? (
+                  <div className="empty init">
+                    <Layers3 />
+                    <h2>从本地项目开始</h2>
+                    <p>
+                      在项目目录运行 <code>caw init</code>，再登记项目以查看进展。
+                    </p>
+                    <button
+                      className="button primary"
+                      onClick={() => (data.demo ? go('manage') : register())}
+                    >
+                      {data.demo ? '管理项目' : '登记项目'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid">
+                    <div className="panel">
+                      <div className="listbar">
+                        <h2>
+                          {['inbox', 'agent', 'blocked'].includes(page) ? nav[page] : '工作线'}
+                          <em>{visible.length}</em>
+                        </h2>
+                        <div className="spacer" />
+                        {!['inbox', 'agent', 'blocked'].includes(page) && (
+                          <select
+                            className="filter"
+                            aria-label="筛选状态"
+                            value={filter}
+                            onChange={(e) => {
+                              filterBy(e.target.value)
+                              pick('')
+                            }}
+                          >
+                            <option value="all">全部状态</option>
+                            <option value="agent">待 Agent 处理</option>
+                            <option value="blocked">异常与阻塞</option>
+                            {metrics.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.label}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      <div className="rows">
+                        {visible.map((i) => {
+                          const { line: l, project: p } = i,
+                            w = l.work
+                          return (
+                            <button
+                              key={keyOf(i)}
+                              className={'row ' + (i === current ? 'picked' : '')}
+                              onClick={() => select(i)}
+                            >
+                              <ProjectIcon i={projects.indexOf(p)} />
+                              <span className="rowbody">
+                                <strong>{w.goal}</strong>
+                                <small>
+                                  {p.name}
+                                  {duplicates(p) && ' / ' + (p.branch ?? p.root.split('/').pop())}
+                                  <b>·</b>
+                                  {w.lastReport?.agent ?? '暂无反馈'}
+                                </small>
+                              </span>
+                              <span
+                                className={'bars ' + w.priority}
+                                title={priority[w.priority] + '优先级'}
+                              >
+                                <i />
+                                <i />
+                                <i />
+                              </span>
+                              <Status line={l} />
+                              <small className="when">{time(w.lastReport?.at)}</small>
+                            </button>
+                          )
+                        })}
+                        {!visible.length && (
+                          <div className="empty">
+                            {query
+                              ? '没有匹配的工作线'
+                              : page === 'inbox'
+                                ? '当前没有待处理事项'
+                                : '当前没有匹配的工作线'}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {current ? (
+                      <Details
+                        key={keyOf(current)}
+                        item={current}
+                        doc={(path) => doc(path, current.project)}
+                        act={act}
+                        ask={ask}
+                        back={() => show(false)}
+                      />
+                    ) : (
+                      <aside className="details empty">
+                        <button
+                          className="icon mobile"
+                          aria-label="返回工作线列表"
+                          onClick={() => show(false)}
+                        >
+                          <ArrowLeft />
+                        </button>
+                        <CircleDot />
+                        选择工作线以查看详情
+                      </aside>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </main>
+      {toast && (
+        <div role="status" className="toast">
+          <CheckCircle2 />
+          {toast}
+        </div>
+      )}
+      {dialog && <Dialog modal={dialog} close={() => ask(undefined)} refresh={refresh} />}
+    </div>
+  )
+}
+createRoot(document.getElementById('root')!).render(<App />)

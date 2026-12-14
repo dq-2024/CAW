@@ -1,0 +1,101 @@
+import { randomBytes } from 'node:crypto'
+import { readFileSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { resolve } from 'node:path'
+import Fastify from 'fastify'
+import { CawError } from './model.js'
+import { Workspace } from './workspace.js'
+
+const assets = new URL('../dist/web/', import.meta.url)
+export function server(space: Workspace, demo = false) {
+  const app = Fastify({ bodyLimit: 64 * 1024 })
+  const token = randomBytes(32).toString('hex')
+  app.addHook('onRequest', async (req, reply) => {
+    reply
+      .header('Cache-Control', 'no-store')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Referrer-Policy', 'no-referrer')
+      .header(
+        'Content-Security-Policy',
+        "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; form-action 'none'",
+      )
+    const address = app.server.address()
+    const host = '127.0.0.1:' + (address && typeof address !== 'string' ? address.port : 4173)
+    const origin = 'http://' + host
+    if (
+      req.headers.host !== host ||
+      (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+      (req.method === 'POST' &&
+        (req.headers.origin !== origin ||
+          req.headers['x-caw-token'] !== token ||
+          req.headers['content-type'] !== 'application/json')) ||
+      (req.headers['sec-fetch-site'] === 'cross-site' &&
+        !(req.method === 'GET' && req.url === '/' && req.headers['sec-fetch-mode'] === 'navigate'))
+    )
+      throw new CawError('FORBIDDEN', '仅允许本机工作台访问')
+  })
+  app.setErrorHandler((err, _req, reply) => {
+    if (err instanceof CawError) {
+      const status = ['CONFLICT', 'STALE_DECISION', 'BUSY'].includes(err.code)
+        ? 409
+        : err.code === 'FORBIDDEN'
+          ? 403
+          : err.code === 'NOT_FOUND'
+            ? 404
+            : 400
+      return reply
+        .status(status)
+        .send({ code: err.code, message: err.message, details: err.details })
+    }
+    const status = (err as { statusCode?: number }).statusCode ?? 500
+    return reply
+      .status(status)
+      .send({ code: 'ERROR', message: '请求失败，请检查目录、文件格式和访问权限' })
+  })
+  app.get('/', async (_req, reply) =>
+    reply
+      .type('text/html; charset=utf-8')
+      .send(readFileSync(new URL('index.html', assets), 'utf8').replace('CAW_TOKEN', token)),
+  )
+  app.get<{ Params: { name: string } }>('/assets/:name', async (req, reply) => {
+    const { name } = req.params
+    if (!/^[a-zA-Z0-9_-]+\.(js|css)$/.test(name)) throw new CawError('NOT_FOUND', '未知资源')
+    return reply
+      .type(name.endsWith('.css') ? 'text/css' : 'text/javascript')
+      .send(readFileSync(new URL('assets/' + name, assets)))
+  })
+  app.get('/api/workspace', async () => ({ ...space.snapshot(), demo }))
+  app.post('/api/projects', async (req) => {
+    if (demo && (req.body as { action?: string })?.action !== 'archive')
+      throw new CawError('FORBIDDEN', '演示空间不能接入个人项目')
+    return space.manage(req.body)
+  })
+  app.get<{ Params: { key: string } }>('/api/projects/:key/docs', async (req) =>
+    space.docs(req.params.key),
+  )
+  app.post<{ Params: { key: string; line: string } }>(
+    '/api/projects/:key/work/:line',
+    async (req) => space.act(req.params.key, req.params.line, req.body),
+  )
+  return app
+}
+
+export async function start(options: { workspace?: string; port?: string; demo?: boolean }) {
+  const port = Number(options.port ?? 4173)
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new CawError('USAGE', '端口需在 0 到 65535 之间')
+  const demoDir = options.demo ? (await import('./demo.js')).makeDemo() : undefined
+  const space = new Workspace(
+    demoDir ?? resolve(options.workspace ?? process.env.CAW_HOME ?? resolve(homedir(), '.caw')),
+  )
+  const app = server(space, !!demoDir)
+  if (demoDir) app.addHook('onClose', async () => rmSync(demoDir, { recursive: true, force: true }))
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void app.close())
+  try {
+    const url = await app.listen({ port, host: '127.0.0.1' })
+    console.log((demoDir ? 'CAW 临时演示 · ' : 'CAW 工作台 · ') + url)
+  } catch (e) {
+    await app.close()
+    throw e
+  }
+}

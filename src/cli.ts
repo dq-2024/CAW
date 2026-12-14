@@ -11,6 +11,7 @@ import { attachReceipt, envelope } from './release.js'
 const help = `caw · 本地工作线交接
 
   init [项目名称]
+  ui [--workspace <个人目录>] [--port <端口>] [--demo]
   create <id> --goal <目标> --next <下一步> [--input <文件> ...]
          [--mode discuss|implement] [--authorization <授权依据>]
   list
@@ -29,7 +30,7 @@ checkpoint 接收 JSON 对象，必填 expected、agent、progress、next。
 expected 使用上次读取的完整 token。冲突后重新核对，不能盲目重试。
 `
 
-function run() {
+async function run() {
   const {
     values: o,
     positionals: [cmd, key, arg, ...rest],
@@ -37,6 +38,9 @@ function run() {
     allowPositionals: true,
     options: {
       root: { type: 'string' },
+      workspace: { type: 'string' },
+      port: { type: 'string' },
+      demo: { type: 'boolean' },
       json: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
       agent: { type: 'string' },
@@ -53,6 +57,12 @@ function run() {
   if (rest.length || (cmd !== 'priority' && arg) || (cmd === 'list' && key))
     throw new CawError('USAGE', '多余参数，请查看 --help')
   const root = resolve(o.root ?? '.')
+  if (cmd === 'ui') {
+    if (key) throw new CawError('USAGE', '请使用 --workspace 指定个人目录')
+    const { start } = await import('./server.js')
+    await start(o)
+    return
+  }
   if (cmd === 'init') return init(root, key ?? basename(root))
   const store = new Store(root)
   if (cmd === 'list') return store.list()
@@ -148,8 +158,9 @@ function run() {
 }
 
 try {
-  const result = run()
-  console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2))
+  const result = await run()
+  if (result !== undefined)
+    console.log(typeof result === 'string' ? result : JSON.stringify(result, null, 2))
 } catch (error) {
   const e = error as Error & { code?: string }
   console.error(

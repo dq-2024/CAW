@@ -1,0 +1,221 @@
+import { chromium } from 'playwright'
+import assert from 'node:assert/strict'
+import { readFileSync, rmSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { Workspace } from '../dist/workspace.js'
+import { makeDemo } from '../dist/demo.js'
+import { server } from '../dist/server.js'
+
+const dir = makeDemo()
+const space = new Workspace(dir)
+const app = server(space)
+const project = space.read().projects[0]
+const cli = (...args) =>
+  JSON.parse(
+    execFileSync(
+      process.execPath,
+      [resolve('dist/cli.js'), '--root', project.root, ...args, '--json'],
+      { encoding: 'utf8' },
+    ),
+  )
+const context = () => cli('context', 'offline-map')
+const file = join(project.root, 'docs/offline-map.md')
+const content = readFileSync(file, 'utf8')
+const errors = []
+let b
+try {
+  const url = await app.listen({ port: 0, host: '127.0.0.1' })
+  const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+  const executablePath = process.env.CAW_CHROMIUM ?? (existsSync(chrome) ? chrome : undefined)
+  b = await chromium.launch({ executablePath })
+  const p = await b.newPage({
+    viewport: { width: 1440, height: 920 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  })
+  p.setDefaultTimeout(6000)
+  p.on('pageerror', (e) => errors.push(e.message))
+  p.on('request', (r) => {
+    if (!r.url().startsWith(url + '/')) errors.push('external ' + r.url())
+  })
+  const btn = (name, root = p) => root.getByRole('button', { name, exact: true })
+  const click = async (name) => btn(name).click()
+  const dialog = p.getByRole('dialog')
+  const submit = async (name) => btn(name, dialog).click()
+  const refresh = async () => {
+    const wait = p.waitForResponse((r) => r.url().endsWith('/api/workspace'))
+    await click('刷新工作空间')
+    await wait
+  }
+  const shot = async (name) => {
+    if (process.env.CAW_SHOTS)
+      await p.screenshot({ path: join(process.env.CAW_SHOTS, name + '.png') })
+  }
+  await p.goto(url)
+  await p.locator('.row').first().waitFor()
+  assert.equal(await p.locator('.row').count(), 7)
+  await shot('overview')
+  await p.locator('nav .nav').filter({ hasText: '待 Agent 处理' }).click()
+  await p.locator('.row').filter({ hasText: '钓获记录导出' }).click()
+  await click('查看变化')
+  await p.locator('.change-list').getByText('docs/csv-export-result.md').waitFor()
+  await shot('review')
+  await click('复制重新验证指令')
+  const instruction = await p.evaluate(() => navigator.clipboard.readText())
+  for (const term of [
+    'caw context csv-export',
+    'regression',
+    'csv-export-result.md',
+    '禁止代替用户验收',
+  ])
+    assert.ok(instruction.includes(term))
+  assert.equal(
+    space.snapshot().projects[1].lines.find((l) => l.work.id === 'csv-export').work.workflow.stage,
+    'verify',
+  )
+  const tide = space.read().projects[1]
+  const tideCli = (args, body) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [resolve('dist/cli.js'), '--root', tide.root, ...args, '--json'],
+        { encoding: 'utf8', input: JSON.stringify(body) },
+      ),
+    )
+  const stale = tideCli(['context', 'csv-export'])
+  const checked = tideCli(['checkpoint', 'csv-export', '--stdin'], {
+    expected: stale.token,
+    agent: 'fixture',
+    progress: '模拟回归通过',
+    next: '等待验收',
+    evidence: [
+      {
+        check: 'regression',
+        result: 'passed',
+        summary: '虚构数据测试',
+        inputs: [stale.work.workflow.snapshot.artifact],
+      },
+    ],
+  })
+  tideCli(['advance', 'csv-export', '--expected', checked.token])
+  await refresh()
+  await p.locator('.row').filter({ hasText: '钓获记录导出' }).waitFor({ state: 'detached' })
+  await p.locator('nav .nav').filter({ hasText: '待我处理' }).click()
+  await p.locator('.row').filter({ hasText: '钓获记录导出' }).getByText('待验收').waitFor()
+  await p.locator('.row').filter({ hasText: '离线地图缓存' }).click()
+  await click('查看方案依据')
+  await p.locator('article h1').waitFor()
+  assert.match(await p.locator('article').innerText(), /弱网/)
+  await p.getByLabel('搜索项目文档').fill('弱网')
+  assert.equal(await p.locator('.doclink').count(), 1)
+  await shot('reader')
+  await click('项目说明')
+  await p
+    .locator('article')
+    .getByText(/仅用于演示/)
+    .waitFor()
+  await p.getByLabel('搜索项目文档').fill('')
+  await p.locator('.doclink').filter({ hasText: '离线地图缓存' }).click()
+  writeFileSync(
+    file,
+    content +
+      '\n\n<script>alert(1)</script>\n\n![remote](https://example.invalid/a.png)\n\n' +
+      '滚动测试内容\n\n'.repeat(80),
+  )
+  await refresh()
+  await p.locator('article').getByText('滚动测试内容').first().waitFor()
+  assert.equal(await p.locator('article script, article img').count(), 0)
+  await p.locator('.reader-scroll').evaluate((e) => {
+    e.scrollTop = 530
+    e.dispatchEvent(new Event('scroll'))
+  })
+  await click('返回工作线')
+  await click('查看方案依据')
+  await p.waitForFunction(() => document.querySelector('.reader-scroll')?.scrollTop === 530)
+  writeFileSync(file, content)
+  await refresh()
+  await click('返回工作线')
+  await refresh()
+  await click('确认方案')
+  await dialog.getByLabel('决定依据').fill('旧方案')
+  writeFileSync(file, content + '\n范围变化')
+  await submit('确认方案')
+  await dialog.getByRole('alert').waitFor()
+  assert.equal(context().work.workflow.history.length, 0)
+  await btn('取消', dialog).click()
+  await refresh()
+  await click('确认方案')
+  await dialog.getByLabel('决定依据').fill('范围已重新核对')
+  await submit('确认方案')
+  await dialog.waitFor({ state: 'hidden' })
+  const decided = context()
+  assert.equal(decided.work.workflow.history[0].reason, '范围已重新核对')
+  assert.equal(decided.gates.canImplement, false)
+  await p.locator('nav .nav').filter({ hasText: '工作概览' }).click()
+  await p.locator('.row').filter({ hasText: '离线地图缓存' }).click()
+  await p.getByLabel('优先级').selectOption('low')
+  await p.waitForFunction(() => document.querySelector('.select .bars.low'))
+  assert.equal(context().work.priority, 'low')
+  await click('暂停')
+  await submit('暂停工作')
+  await btn('等待确认').waitFor()
+  const pending = context()
+  assert.equal(pending.work.status, 'pauseRequested')
+  cli('ack-pause', 'offline-map', '--agent', 'test-cli', '--expected', pending.token)
+  await refresh()
+  await click('恢复工作')
+  await submit('恢复工作')
+  await p.locator('.details .status').getByText('待接手').waitFor()
+  assert.equal(context().work.status, 'ready')
+  await click('复制交接指引')
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /caw context offline-map/)
+  await p.locator('nav .nav').filter({ hasText: '山径' }).click()
+  await click('项目文档')
+  await p.locator('article').waitFor()
+  await click('返回工作线')
+  await p.setViewportSize({ width: 390, height: 820 })
+  await p.locator('.row').first().click()
+  await btn('返回列表').waitFor()
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await shot('mobile')
+  await click('返回列表')
+  await click('展开导航')
+  await click('项目管理')
+  await p.locator('.manage-row').first().getByText('归档').click()
+  await submit('确认')
+  await p.locator('.manage-row').first().getByText('已归档').waitFor()
+  assert.equal(space.snapshot().projects[0].lines.length, 0)
+  await p.locator('.manage-row').first().getByText('恢复').click()
+  await submit('确认')
+  await p.locator('.manage-row').first().getByText('归档', { exact: true }).waitFor()
+  await p.setViewportSize({ width: 1280, height: 840 })
+  const extra = join(dir, 'extra')
+  mkdirSync(extra)
+  execFileSync(process.execPath, [resolve('dist/cli.js'), '--root', extra, 'init', '临时空项目'])
+  await p.locator('main').getByRole('button', { name: '登记项目' }).click()
+  await dialog.getByLabel('项目目录').fill(extra)
+  await submit('登记项目')
+  const extraRow = p.locator('.manage-row').filter({ hasText: '临时空项目' })
+  await extraRow.waitFor()
+  renameSync(extra, extra + '-moved')
+  await refresh()
+  await extraRow.getByText('失联', { exact: true }).waitFor()
+  await extraRow.getByText('重新定位').click()
+  await dialog.getByLabel('项目目录').fill(extra + '-moved')
+  await submit('核对并保存')
+  await extraRow.getByText('本地', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  await app.close()
+  cli('priority', 'offline-map', 'normal', '--expected', context().token)
+  assert.equal(
+    space.snapshot().projects[0].lines.find((i) => i.work.id === 'offline-map').work.priority,
+    'normal',
+  )
+  console.log(
+    'PASS · 文档、旧审批拒绝、审批写回、优先级、暂停与恢复、交接、移动端、归档、关闭后 CLI',
+  )
+} finally {
+  await b?.close()
+  await app.close()
+  rmSync(dir, { recursive: true, force: true })
+}

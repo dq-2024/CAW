@@ -121,16 +121,20 @@ export class Store {
     return !!lstatSync(this.file(key), { throwIfNoEntry: false })
   }
 
-  list() {
+  keys() {
     const dir = local(this.root, '.caw/work')
     if (!lstatSync(dir, { throwIfNoEntry: false })) return []
     return readdirSync(dir)
       .filter((f) => f.endsWith('.json'))
       .sort()
-      .map((f) => {
-        const { id, goal, status, priority } = this.get(f.slice(0, -5)).work
-        return { id, goal, status, priority }
-      })
+      .map((f) => f.slice(0, -5))
+  }
+
+  list() {
+    return this.keys().map((key) => {
+      const { id, goal, status, priority } = this.get(key).work
+      return { id, goal, status, priority }
+    })
   }
 
   save(key: string, expected: string | null, change: (work?: Work) => Work) {
