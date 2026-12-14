@@ -1,3 +1,4 @@
+import { phases, purposes, validity, eventTypes } from './vocabulary.js'
 import { z } from 'zod'
 
 export class CawError extends Error {
@@ -116,10 +117,55 @@ const baseline = z.strictObject({
   inputs: z.array(tracked),
   dirty: z.array(z.strictObject({ path: text, status: z.string() })),
 })
+export const markdownPath = relativeFile.refine(
+  (p) => /\.md$/i.test(p) && !p.split('/').some((c) => c.startsWith('.')),
+  '需要项目内非隐藏 Markdown 路径',
+)
+export const briefSchema = z.strictObject({
+  phase: z.enum(phases).optional(),
+  version: text.optional(),
+  goal: text.optional(),
+  focus: text.optional(),
+  next: text.optional(),
+  priority: priority.optional(),
+  risks: z.array(text).optional(),
+  milestones: z
+    .array(
+      z.strictObject({
+        name: text,
+        status: z.enum(['计划中', '进行中', '已完成', '暂缓']),
+        ref: markdownPath.optional(),
+      }),
+    )
+    .refine((list) => new Set(list.map((m) => m.name)).size === list.length, '里程碑名称不可重复')
+    .optional(),
+})
+export const classification = z.strictObject({
+  purpose: z.enum(purposes),
+  status: z.enum(validity),
+  lines: z.array(id),
+  milestone: text.optional(),
+  version: text.optional(),
+})
+export const eventType = z.enum(eventTypes)
+const eventSchema = z.strictObject({
+  id: z.uuid(),
+  type: eventType,
+  title: text,
+  reason: text,
+  at: z.iso.datetime(),
+  source: text,
+  ref: markdownPath.optional(),
+  digest: digest.optional(),
+  supersedes: z.uuid().optional(),
+})
 export const projectSchema = z.strictObject({
   schemaVersion: z.literal(1),
   id: z.uuid(),
   name: text,
+  brief: briefSchema.optional(),
+  events: z.array(eventSchema).optional(),
+  documents: z.array(classification.extend({ path: markdownPath, digest })).optional(),
   origin: z
     .strictObject({ idea: id, summary: text, unknowns: z.array(text), reason: text, source: text })
     .optional(),
@@ -155,6 +201,7 @@ export const createSchema = z
   })
   .refine((d) => d.mode !== 'implement' || d.authorization, '实施模式必须记录本次用户授权依据')
 
+const workStatus = z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed'])
 export const workSchema = z.strictObject({
   schemaVersion: z.literal(1),
   projectId: z.uuid(),
@@ -166,7 +213,17 @@ export const workSchema = z.strictObject({
   reuse: reusable.extend({ asset: id, version: digest }).optional(),
   source: text.optional(),
   revision: z.int().positive(),
-  status: z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed']),
+  status: workStatus,
+  transitions: z
+    .array(
+      z.strictObject({
+        at: z.iso.datetime(),
+        revision: z.int().positive(),
+        status: workStatus,
+        stage: workflow.shape.stage.optional(),
+      }),
+    )
+    .optional(),
   scope: z.discriminatedUnion('mode', [
     z.strictObject({ mode: z.literal('discuss'), authorization: text.optional() }),
     z.strictObject({ mode: z.literal('implement'), authorization: text }),

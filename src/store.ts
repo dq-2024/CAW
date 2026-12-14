@@ -161,11 +161,23 @@ export class Store {
           status: old.work.status,
           progress: old.work.progress,
         })
+      const before = old?.work.workflow?.stage
+      const status = old?.work.status
+      const work = change(old?.work)
+      const stage = work.workflow?.stage
+      const revision = (old?.work.revision ?? 0) + 1
+      if (before !== stage || status !== work.status)
+        (work.transitions ??= []).push({
+          at: new Date().toISOString(),
+          revision,
+          stage,
+          status: work.status,
+        })
       return parse(workSchema, {
-        ...change(old?.work),
+        ...work,
         id: key,
         projectId: this.project.id,
-        revision: (old?.work.revision ?? 0) + 1,
+        revision,
       })
     })
     return version(value, raw)

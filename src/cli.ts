@@ -12,6 +12,7 @@ const help = `caw · 本地工作线交接
 
   init [项目名称]
   ui [--workspace <个人目录>] [--port <端口>] [--demo]
+  project [--stdin]       项目概览、历史与文档分类
   templates
   idea [id] [--stdin]     Explore · 记录、暂缓、放弃、重启或立项
   build|change <id> --stdin  预览模板并按确认摘要生成工作线
@@ -61,7 +62,7 @@ async function run() {
     },
   })
   if (!cmd || o.help || cmd === 'help') return help
-  if (rest.length || (cmd !== 'priority' && arg) || (cmd === 'list' && key))
+  if (rest.length || (cmd !== 'priority' && arg) || (['project', 'list'].includes(cmd) && key))
     throw new CawError('USAGE', '多余参数，请查看 --help')
   const root = resolve(o.root ?? '.')
   if (cmd === 'ui') {
@@ -98,6 +99,7 @@ async function run() {
     if (cmd === 'build' || cmd === 'change') return startWork(home, root, key, cmd, body)
   }
   const store = new Store(root)
+  if (cmd === 'project') return (await import('./project.js')).projectCommand(store, !!o.stdin)
   if (cmd === 'list') return store.list()
   if (cmd === 'context') {
     const ctx = context(store, key)

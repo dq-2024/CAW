@@ -130,6 +130,7 @@ export function gates(root: string, w: Work, now = Date.now()) {
           issue === 'paused' || issue.startsWith('plan.') || issue.startsWith('implement.'),
       ),
     bindings,
+    plan: plan?.digest,
     artifact: artifact?.digest,
     release,
   }

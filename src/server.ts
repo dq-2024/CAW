@@ -88,6 +88,9 @@ export function server(space: Workspace, demo = false) {
   app.get<{ Params: { key: string } }>('/api/projects/:key/docs', async (req) =>
     space.docs(req.params.key),
   )
+  app.post<{ Params: { key: string } }>('/api/projects/:key/metadata', async (req) =>
+    space.edit(req.params.key, req.body),
+  )
   app.post<{ Params: { key: string; line: string } }>(
     '/api/projects/:key/work/:line',
     async (req) => space.act(req.params.key, req.params.line, req.body),

@@ -1,8 +1,9 @@
+import { editProject, readProject } from './project.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, readdirSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { z } from 'zod'
-import { CawError, id, json, parse, relativeFile } from './model.js'
+import { CawError, id, json, parse, relativeFile, type Work } from './model.js'
 import { commit, local, sha, Store } from './store.js'
 import { inspect, repository } from './changes.js'
 import { gates, workflowUpdate } from './workflow.js'
@@ -65,6 +66,7 @@ export function lineData(store: Store, key: string, git: ReturnType<typeof repos
 }
 type Line = ReturnType<typeof lineData>
 export type Card = Entry & {
+  metadata?: ReturnType<typeof readProject>
   origin?: Store['project']['origin']
   adoption?: Store['project']['adoption']
   lines: Line[]
@@ -88,6 +90,7 @@ function card(p: Entry): Card {
   if (p.archived) return result
   try {
     const store = connected(p)
+    result.metadata = readProject(store)
     result.name = store.project.name
     result.origin = store.project.origin
     result.adoption = store.project.adoption
@@ -111,6 +114,7 @@ function card(p: Entry): Card {
 
 function documents(store: Store) {
   const names = new Set<string>()
+  const lines: Work[] = []
   const walk = (dir: string) => {
     for (const d of readdirSync(dir ? local(store.root, dir) : store.root, {
       withFileTypes: true,
@@ -122,10 +126,14 @@ function documents(store: Store) {
     }
   }
   walk('')
+  for (const d of store.project.documents ?? []) names.add(d.path)
+  for (const event of [...(store.project.events ?? []), ...(store.project.brief?.milestones ?? [])])
+    if (event.ref) names.add(event.ref)
   for (const ref of store.project.adoption?.refs ?? []) if (/\.md$/i.test(ref)) names.add(ref)
   for (const key of store.keys()) {
     try {
       const { work } = store.get(key)
+      lines.push(work)
       const artifact = work.workflow?.snapshot.artifact
       const refs = [
         work.workflow?.snapshot.plan,
@@ -138,17 +146,52 @@ function documents(store: Store) {
       /* malformed records are reported on the project card */
     }
   }
-  return [...names]
+  const paths = [...names]
     .filter(
       (path) =>
         relativeFile.safeParse(path).success && !path.split('/').some((p) => p.startsWith('.')),
     )
     .sort()
+  return { paths, lines }
+}
+
+function describe(store: Store, lines: Work[], path: string, digest: string) {
+  const d = store.project.documents?.find((i) => i.path === path)
+  const related = lines.filter(
+    (w) =>
+      w.workflow?.snapshot.plan === path ||
+      w.workflow?.snapshot.artifact === path ||
+      w.decisions.some((x) => x.ref === path) ||
+      w.baseline.inputs.some((x) => x.path === path),
+  )
+  const hints = [
+    [/prd|requirements|需求/i, '产品需求'],
+    [/explor|research|调研|探索/i, '探索调研'],
+    [/architect|工程|架构/i, '工程架构'],
+    [/design|设计/i, '设计'],
+    [/adr|decision|决策/i, '决策'],
+    [/test|report|verif|测试|验收/i, '测试交付'],
+    [/review|复盘/i, '复盘经验'],
+    [/plan|计划/i, '计划执行'],
+  ] as const
+  const hint = related.some((w) => w.workflow?.snapshot.artifact === path)
+    ? '测试交付'
+    : (hints.find(([re]) => re.test(path))?.[1] ??
+      (related.some((w) => w.workflow?.snapshot.plan === path) ? '计划执行' : '其他'))
+  const changed = d && d.digest !== digest
+  return {
+    purpose: d?.purpose ?? hint,
+    status: !d || changed ? '待确认' : d.status,
+    classification: !d ? '推测' : changed ? '原文已变化' : '已标注',
+    version: d?.version,
+    milestone: d?.milestone,
+    lines: d?.lines ?? related.map((w) => w.id),
+  }
 }
 
 export class Workspace {
   readonly directory: string
-  private readonly cache = new Map<string, { stamp: string; body: string }>()
+  private readonly cache = new Map<string, { stamp: string; body: string; digest: string }>()
   constructor(directory: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     this.directory = realpathSync(directory)
@@ -205,9 +248,16 @@ export class Workspace {
   }
   docs(key: string) {
     const store = this.open(key)
-    const result: { path: string; title: string; body: string; modified: number }[] = []
+    const result: ({
+      path: string
+      title: string
+      body: string
+      digest: string
+      modified: number
+    } & ReturnType<typeof describe>)[] = []
     const warnings: string[] = []
-    for (const path of documents(store)) {
+    const { paths, lines } = documents(store)
+    for (const path of paths) {
       try {
         const absolute = local(store.root, path)
         const stat = lstatSync(absolute)
@@ -216,15 +266,18 @@ export class Workspace {
         const stamp = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':')
         let cached = this.cache.get(absolute)
         if (!cached || cached.stamp !== stamp) {
-          cached = { stamp, body: readFileSync(absolute, 'utf8') }
+          const bytes = readFileSync(absolute)
+          cached = { stamp, body: bytes.toString('utf8'), digest: sha(bytes) }
           if (this.cache.size >= 256) this.cache.delete(this.cache.keys().next().value!)
           this.cache.set(absolute, cached)
         }
-        const body = cached.body
+        const { body, digest } = cached
         result.push({
           path,
           title: /^#\s+(.+)$/m.exec(body)?.[1] ?? path.split('/').pop()!,
           body,
+          digest,
+          ...describe(store, lines, path, digest),
           modified: stat.mtimeMs,
         })
       } catch {
@@ -233,7 +286,7 @@ export class Workspace {
     }
     return { files: result, warnings }
   }
-  act(key: string, line: string, input: unknown) {
+  private writable(key: string, input: unknown) {
     const cmd = parse(
       z.strictObject({
         version: z.string(),
@@ -247,6 +300,14 @@ export class Workspace {
     const git = repository(store.root)
     if (git.head !== cmd.head || git.branch !== cmd.branch)
       throw new CawError('CONFLICT', 'Git 版本或分支已切换，请重新核对')
+    return { store, cmd }
+  }
+  edit(key: string, input: unknown) {
+    const { store, cmd } = this.writable(key, input)
+    return editProject(store, cmd.change)
+  }
+  act(key: string, line: string, input: unknown) {
+    const { store, cmd } = this.writable(key, input)
     const action = cmd.change.action
     const target = parse(id, line)
     if (action === 'decision' || action === 'advance')

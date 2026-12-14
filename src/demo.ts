@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import type { Project } from './model.js'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { init, Store } from './store.js'
+import { init, Store, sha, commit, local } from './store.js'
 import { Workspace } from './workspace.js'
 import { create, update } from './core.js'
 import { workflowUpdate, gates } from './workflow.js'
@@ -123,16 +125,24 @@ export function makeDemo() {
       update(s, key, { expected: expected(), action: 'pause' })
       update(s, key, { expected: expected(), action: 'ack-pause', agent })
     }
-    // Use relative timestamps for the fictional reports only.
-    s.save(key, expected(), (w) => {
-      w!.lastReport!.at = new Date(Date.now() - mins * 60000).toISOString()
-      return w!
-    })
     if (stage === 'stale') put(artifact, '# 修订后的导出样本\n\n字段顺序已调整，需要重新核对。')
     if (stage === 'done') {
       approve('accept')
       change('advance')
     }
+    // Only the isolated demo rewrites event times to simulate earlier work.
+    s.save(key, expected(), (w) => {
+      const at = new Date(Date.now() - mins * 60000).toISOString()
+      for (const t of [
+        ...(w!.transitions ?? []),
+        ...w!.workflow!.history,
+        w!.lastReport!,
+        ...w!.decisions.map((d) => d.source),
+        ...w!.evidence.map((e) => e.source),
+      ])
+        t.at = at
+      return w!
+    })
   }
   const a = project('trail', '山径 · 徒步助手')
   sample(
@@ -209,6 +219,113 @@ export function makeDemo() {
     'active',
     84,
   )
+  function profile(
+    s: Store,
+    brief: NonNullable<Project['brief']>,
+    decision: string,
+    reason: string,
+  ) {
+    const ref = 'docs/requirements.md'
+    const body =
+      '# ' +
+      s.project.name +
+      ' · 产品需求\n\n## 版本目标\n\n' +
+      brief.goal +
+      '\n\n## 当前范围\n\n' +
+      brief.focus +
+      '\n\n## 取舍\n\n' +
+      decision +
+      '。' +
+      reason
+    const previous = '# 初版需求草案\n\n早期设想已由[当前需求](./requirements.md)替代。'
+    writeFileSync(join(s.root, ref), body)
+    writeFileSync(join(s.root, 'docs/notes.md'), previous)
+    const event = { ref, digest: sha(body), source: '演示用户', reason }
+    commit(local(s.root, '.caw/project.json'), () => ({
+      ...s.project,
+      brief,
+      events: [
+        {
+          ...event,
+          id: randomUUID(),
+          type: '阶段',
+          title: '进入' + brief.phase,
+          at: new Date(Date.now() - 4 * 86400000).toISOString(),
+        },
+        {
+          ...event,
+          id: randomUUID(),
+          type: '决策',
+          title: decision,
+          at: new Date(Date.now() - 86400000).toISOString(),
+        },
+      ],
+      documents: [
+        {
+          path: ref,
+          digest: sha(body),
+          status: '当前有效',
+          purpose: '产品需求',
+          lines: [],
+          version: brief.version,
+          milestone: brief.milestones?.[1]?.name,
+        },
+        {
+          path: 'docs/notes.md',
+          digest: sha(previous),
+          status: '已替代',
+          purpose: '产品需求',
+          lines: [],
+        },
+      ],
+    }))
+  }
+  profile(
+    a,
+    {
+      phase: 'MVP 开发',
+      version: 'v0.3',
+      priority: 'high',
+      goal: '让徒步者在无信号的山路上也能看地图、记轨迹',
+      focus: '完成离线缓存与轨迹中断恢复。',
+      next: '确认缓存上限，验收续录流程。',
+      risks: ['大范围地图可能占满设备存储。'],
+      milestones: [
+        { name: 'M1 · 路线分享', status: '已完成', ref: 'docs/route-share-result.md' },
+        { name: 'M2 · 离线可用', status: '进行中', ref: 'docs/requirements.md' },
+        { name: 'M3 · 路测验收', status: '计划中' },
+      ],
+    },
+    '优先支持分区下载',
+    '整张地图体积过大，首版只下载计划路线附近的区域。',
+  )
+  profile(
+    b,
+    {
+      phase: '持续迭代',
+      version: 'v1.2',
+      priority: 'normal',
+      goal: '让钓友随时记录和导出钓获',
+      focus: '统一导出字段与顺序。',
+      next: '重新核对样本并回归。',
+      risks: ['旧版表格可能错列。'],
+    },
+    '暂缓自动同步',
+    '先验证多设备冲突处理。',
+  )
+  profile(
+    c,
+    {
+      phase: '原型验证',
+      version: 'v0.1',
+      priority: 'low',
+      goal: '一次完成整组像素素材的裁切与配色',
+      focus: '验证批量预览交互。',
+      next: '制作边界样例。',
+    },
+    '先预览再写入',
+    '避免批量覆盖源文件。',
+  )
   explore(dir, dir, 'trail-notes', {
     action: 'capture',
     title: '语音记录徒步见闻',
@@ -219,6 +336,7 @@ export function makeDemo() {
   })
   const sampleAsset = {
     work: 'route-share',
+    applicability: '适用于可在本机独立完成回归的小型变更。',
     skill: 'caw-handoff',
     principle: '先在本地验证核心路径，再考虑增加服务。',
   }

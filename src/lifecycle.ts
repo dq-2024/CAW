@@ -1,3 +1,5 @@
+import { templates } from './templates.js'
+import { track } from './changes.js'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
@@ -7,12 +9,7 @@ import { commit, init, local, sha, Store } from './store.js'
 import { create } from './core.js'
 import { Workspace } from './workspace.js'
 
-export const templates = {
-  explore: { steps: ['问题', '假设和证据', '立项、暂缓或放弃'], command: 'idea' },
-  build: { steps: ['范围', '实施授权', '核心路径验证', '验收'], checks: ['scenario'] },
-  change: { steps: ['现状与影响', '实施授权', '回归验证', '验收'], checks: ['regression'] },
-  adopt: { steps: ['只读盘点', '确认迁移', '导入工作', '独立变更验证'], command: 'adopt' },
-}
+export { templates }
 export const homeOf = (directory?: string) =>
   resolve(directory ?? process.env.CAW_HOME ?? resolve(homedir(), '.caw'))
 const text = z.string().trim().min(1)
@@ -37,7 +34,13 @@ const change = event.extend({ expected: digest.optional(), title: text.optional(
 const asset = z.strictObject({
   schemaVersion: z.literal(1),
   id,
-  origin: z.strictObject({ projectId: z.uuid(), workId: id, revision: z.int().positive() }),
+  origin: z.strictObject({
+    projectId: z.uuid(),
+    workId: id,
+    revision: z.int().positive(),
+    planDigest: digest.optional(),
+  }),
+  applicability: reusable.shape.principle.optional(),
   content: reusable,
 })
 type Kind = 'ideas' | 'library'
@@ -123,6 +126,7 @@ export function explore(home: string, root: string, key: string, data: unknown) 
 
 const extract = z.strictObject({
   work: id,
+  applicability: reusable.shape.principle.optional(),
   principle: reusable.shape.principle,
   skill: id,
   confirm: digest.optional(),
@@ -134,7 +138,13 @@ export function collect(home: string, root: string, key: string, data: unknown) 
   const item = parse(asset, {
     schemaVersion: 1,
     id: key,
-    origin: { projectId: work.projectId, workId: work.id, revision: work.revision },
+    origin: {
+      projectId: work.projectId,
+      workId: work.id,
+      revision: work.revision,
+      planDigest: track(root, [work.workflow.snapshot.plan])[0]?.digest ?? undefined,
+    },
+    applicability: cmd.applicability,
     content: { principle: cmd.principle, skill: cmd.skill, checks: work.workflow.snapshot.checks },
   })
   const confirmation = version(item)
