@@ -1,0 +1,32 @@
+{
+  "name": "controlled-agent-workflow",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@10.33.2",
+  "bin": {
+    "caw": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "caw": "node dist/cli.js",
+    "test": "pnpm build && vitest run"
+  },
+  "dependencies": {
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "prettier": "^3.10.2",
+    "typescript": "~5.9.3",
+    "vitest": "^4.0.0"
+  }
+}

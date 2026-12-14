@@ -1,0 +1,60 @@
+# Controlled Agent Workflow
+
+本地工作线交接工具。M1 提供 CLI、项目相对路径、独立权限记录、Git 变化提示和基于文件摘要的冲突检查。可在不运行工作台的情况下切换 Agent。
+
+## 本地试用
+
+在仓库根目录用 Node.js 24 和 pnpm 10.33.2 构建。以下示例只写临时目录。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm typecheck
+pnpm test
+demo=$(mktemp -d)
+git -C "$demo" init -q
+node dist/cli.js --root "$demo" init "临时项目"
+node dist/cli.js --root "$demo" create sync --goal "讨论同步" --next "选冲突策略"
+node dist/cli.js --root "$demo" create export --goal "修复导出" --next "复现" --mode implement --authorization "仅限临时仓库中的本地测试"
+node dist/cli.js --root "$demo" list
+node dist/cli.js --root "$demo" context sync --json
+```
+
+`pnpm test` 会先构建，单独构建用 `pnpm build`。执行入口为 `node dist/cli.js`，安装包命令名为 `caw`。省略 `--root` 时以当前目录为项目根。在新会话中重新运行 context，无需将聊天记录或旧 token 贴给另一端。
+
+## 保存进展
+
+在上例同一终端中，先核对输出，再使用这次读取的 token。
+
+```sh
+snapshot=$(node dist/cli.js --root "$demo" context sync --json)
+echo "$snapshot"
+token=$(printf '%s' "$snapshot" | node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).token')
+node dist/cli.js --root "$demo" checkpoint sync --stdin <<EOF
+{
+  "expected":"$token",
+  "agent":"demo",
+  "progress":"已决定仅支持手动同步",
+  "decisions":[{"summary":"首版仅支持手动同步"}],
+  "next":"比较冲突时保留两份或选定一份"
+}
+EOF
+node dist/cli.js --root "$demo" context sync
+```
+
+每次写入后 token 都会改变。可选的 `inputs` 是相对文件路径数组，创建时可重复指定 `--input`。决定的 `ref` 为可选文件路径。验证报告格式示例为 `"evidence":[{"summary":"导出回归","result":"passed","inputs":["src/export.ts"]}]`。报告由调用方提供，文件发生变化时 context 标记 stale，缺失时标记 unknown。报告和授权文字均无法充当系统权限凭证。
+
+| 操作 | 参数与实际效果 |
+| --- | --- |
+| context [id 或关键词] | 优先精确 ID，多个匹配时返回候选。机器读取加 --json |
+| pause id | 待接手直接暂停，进行中记录请求 |
+| ack-pause id --agent 名称 | 执行方停止推进后确认暂停 |
+| resume id | 已暂停转为待接手，保留原权限 |
+| priority id low/normal/high | 只调优先级，不刷新验证基线 |
+
+以上四个写操作都要附加 `--expected <token>`。错误以 JSON 输出到 stderr。遇到 CONFLICT 时重读并核对，遇到 BUSY 时确认写入者状态，异常退出可能留下锁文件。遇到格式冲突先保留原文。直接编辑文件的外部程序不参与 CLI 锁，关键写回前应避免并行手改。
+
+## 接入 Agent
+
+使用 [交接 Skill](skills/caw-handoff/SKILL.md) 或显式指引。可将该目录放在测试项目的 `.agents/skills/caw-handoff/`。使用本地构建时，告知 Agent 真实的 CLI 路径。项目资料在 `.caw/project.json` 和 `.caw/work/`，换副本前需同步这些文件及关联资料。当前不自动提交、推送、启动其他 Agent 或执行发布。
+
+[M1 验证记录](docs/m1-verification.md) · [实施计划](docs/implementation-plan.md) · [架构](docs/architecture.md) · [需求](docs/prd.md)
