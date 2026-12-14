@@ -6,6 +6,8 @@ import {
   LayoutDashboard,
   Inbox,
   Bot,
+  Lightbulb,
+  LibraryBig,
   TriangleAlert,
   FolderKanban,
   Archive,
@@ -43,8 +45,10 @@ import {
 } from './data.js'
 import { Reader } from './reader.js'
 import { Dialog, Details, Status, type Modal } from './details.js'
+import { Library } from './library.js'
 import './style.css'
-type Page = 'home' | 'inbox' | 'agent' | 'blocked' | 'manage' | 'project' | 'docs'
+type Page =
+  'home' | 'inbox' | 'agent' | 'blocked' | 'manage' | 'project' | 'docs' | 'ideas' | 'library'
 const icons = [Compass, Waves, Boxes, Folder]
 const nav = {
   home: '工作概览',
@@ -53,6 +57,8 @@ const nav = {
   blocked: '异常与阻塞',
   manage: '项目管理',
   project: '工作线',
+  ideas: '创意库',
+  library: '模板与资产',
   docs: '项目文档',
 }
 function ProjectIcon({ i }: { i: number }) {
@@ -294,6 +300,8 @@ function App() {
                   {projects.filter((t) => t.projectId === p.projectId).length > 1 && (
                     <small>{p.branch ?? p.root}</small>
                   )}
+        {navbtn('ideas', Lightbulb)}
+        {navbtn('library', LibraryBig)}
                 </span>
                 {p.offline ? <Unplug /> : <small>{p.lines.length}</small>}
               </button>
@@ -356,7 +364,19 @@ function App() {
             </button>
           </div>
         )}
-        {(page === 'project' || page === 'docs') && !project ? (
+        {page === 'ideas' || page === 'library' ? (
+          <Library
+            ideas={page === 'ideas'}
+            space={data}
+            ask={ask}
+            open={(key) =>
+              go(
+                'project',
+                available.find((p) => p.key === key),
+              )
+            }
+          />
+        ) : (page === 'project' || page === 'docs') && !project ? (
           <div className="empty">
             当前工作副本已失联或归档。
             <button className="button" onClick={() => go('manage')}>
@@ -447,6 +467,23 @@ function App() {
                           detail: p.name + ' · 只调整个人清单，项目文件保持原样。',
                           confirm: '确认',
                           run: () =>
+            {page === 'project' && project?.origin && (
+              <div className="origin">
+                <strong>立项依据</strong> {project.origin.summary} · {project.origin.reason}
+                <small>
+                  {project.origin.source} {project.origin.unknowns.join('、')}
+                </small>
+              </div>
+            )}
+            {page === 'project' && project?.adoption && (
+              <div className="origin">
+                <strong>{project.adoption.state === 'verified' ? '接管已验证' : '部分接管'}</strong>{' '}
+                {project.adoption.source}
+                <small>
+                  {project.adoption.verification?.evidence ?? project.adoption.gaps.join('、')}
+                </small>
+              </div>
+            )}
                             manage({ action: 'archive', key: p.key, archived: !p.archived }),
                         })
                       }

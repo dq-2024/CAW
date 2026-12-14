@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import Fastify from 'fastify'
 import { CawError } from './model.js'
 import { Workspace } from './workspace.js'
+import { catalog, explore, templates } from './lifecycle.js'
 
 const assets = new URL('../dist/web/', import.meta.url)
 export function server(space: Workspace, demo = false) {
@@ -65,6 +66,20 @@ export function server(space: Workspace, demo = false) {
       .send(readFileSync(new URL('assets/' + name, assets)))
   })
   app.get('/api/workspace', async () => ({ ...space.snapshot(), demo }))
+  app.get('/api/library', async () => ({
+    ideas: catalog(space.directory, 'ideas'),
+    assets: catalog(space.directory, 'library'),
+    templates,
+  }))
+  app.post<{ Params: { id: string } }>('/api/ideas/:id', async (req) => {
+    if (
+      !['capture', 'note', 'pause', 'drop', 'restart'].includes(
+        (req.body as { action: string })?.action,
+      )
+    )
+      throw new CawError('FORBIDDEN', '立项需要在目标目录通过 CLI 确认')
+    return explore(space.directory, '', req.params.id, req.body)
+  })
   app.post('/api/projects', async (req) => {
     if (demo && (req.body as { action?: string })?.action !== 'archive')
       throw new CawError('FORBIDDEN', '演示空间不能接入个人项目')

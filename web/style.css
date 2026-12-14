@@ -1157,3 +1157,39 @@ dialog .actions {
   padding-top: 10px;
   overflow-wrap: anywhere;
 }
+.tiles {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+}
+.tiles section,
+.origin {
+  background: var(--pane);
+  border: 1px solid var(--edge);
+  padding: 17px 20px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.tiles section {
+  display: grid;
+  gap: 13px;
+}
+.tiles .entry {
+  padding: 12px 0;
+  border-top: 1px solid var(--edge);
+}
+.tiles code,
+.origin strong {
+  color: var(--accent);
+}
+.tiles p,
+.origin {
+  font-size: 13px;
+  color: #c5cad7;
+  line-height: 1.8;
+  white-space: pre-wrap;
+}
+.origin small {
+  display: block;
+}

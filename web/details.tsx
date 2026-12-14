@@ -375,6 +375,14 @@ export function Details({
               </div>
             )}
             {w.scope.authorization && <div className="muted">{w.scope.authorization}</div>}
+            {w.source && <small>来源 · {w.source}</small>}
+            {w.reuse && (
+              <div className="next">
+                <strong>复用 · {w.reuse.asset}</strong>
+                <p>{w.reuse.principle}</p>
+                <small>Skill · {w.reuse.skill}</small>
+              </div>
+            )}
             <div className="section">最新进展</div>
             <p>{w.progress || '暂无执行报告'}</p>
             <div className="next">

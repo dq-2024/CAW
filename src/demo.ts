@@ -5,6 +5,7 @@ import { init, Store } from './store.js'
 import { Workspace } from './workspace.js'
 import { create, update } from './core.js'
 import { workflowUpdate, gates } from './workflow.js'
+import { collect, explore } from './lifecycle.js'
 
 // Isolated, editable examples use the same write paths as real work lines.
 export function makeDemo() {
@@ -208,5 +209,21 @@ export function makeDemo() {
     'active',
     84,
   )
+  explore(dir, dir, 'trail-notes', {
+    action: 'capture',
+    title: '语音记录徒步见闻',
+    source: '演示样本',
+    reason: '单手操作时希望快速记录沿途信息。',
+    hypotheses: ['离线语音笔记能减少停留时间。'],
+    unknowns: ['何时需要定位和文字整理？'],
+  })
+  const sampleAsset = {
+    work: 'route-share',
+    skill: 'caw-handoff',
+    principle: '先在本地验证核心路径，再考虑增加服务。',
+  }
+  const preview = collect(dir, a.root, 'local-check', sampleAsset)
+  if ('confirmation' in preview)
+    collect(dir, a.root, 'local-check', { ...sampleAsset, confirm: preview.confirmation })
   return dir
 }
