@@ -1,0 +1,233 @@
+.manual {
+  width: min(972px, 94vw);
+  height: min(748px, 90dvh);
+  max-height: 96dvh;
+  padding: 0;
+  background: #16181d;
+  overflow: hidden;
+  text-align: left;
+}
+.manual[open] {
+  display: flex;
+  flex-direction: column;
+}
+.guide-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.guide-head > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--accent);
+}
+.guide-head code {
+  color: var(--muted);
+}
+.guide-head button {
+  margin-left: auto;
+}
+.guide-columns {
+  display: grid;
+  grid-template-columns: 234px minmax(0, 1fr);
+  min-height: 0;
+  flex: 1;
+}
+.guide-menu {
+  background: #121419;
+  border-right: 1px solid var(--edge);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 12px 0;
+  gap: 8px;
+  min-height: 0;
+}
+.guide-menu .search {
+  flex: none;
+}
+.guide-menu .search input {
+  width: 100%;
+}
+.guide-index {
+  overflow: auto;
+  padding: 0 3px 12px;
+}
+.guide-index small {
+  display: block;
+  margin: 17px 10px 6px;
+}
+.guide-index .nav[aria-current='page'] {
+  background: var(--bg);
+  color: #d3ceff;
+}
+.guide-index .nav small {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #b1b9ca;
+  overflow-wrap: anywhere;
+}
+.guide-index p {
+  padding: 12px;
+}
+.guide-body {
+  overflow: auto;
+  outline-offset: -2px;
+}
+.guide-body article {
+  padding: 26px 36px;
+  line-height: 1.8;
+  color: #ced2df;
+  overflow-wrap: anywhere;
+}
+.guide-position {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.guide-position svg {
+  width: 12px;
+}
+.guide-body h1 {
+  margin-top: 0;
+}
+.guide-body h3 {
+  font-size: 16px;
+}
+.guide-body :is(h2, h3) {
+  margin-top: 24px;
+}
+.guide-body article p {
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: normal;
+}
+.guide-body article strong {
+  color: var(--fg);
+  font-weight: 600;
+}
+.guide-body ol,
+.guide-body ul {
+  padding-left: 22px;
+}
+.guide-body li + li {
+  margin-top: 6px;
+}
+.guide-body li::marker {
+  color: var(--accent);
+}
+.guide-body :not(pre) > code {
+  background: #262936;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #d6d1ff;
+}
+.guide-body article blockquote {
+  background: #21212e;
+  border-radius: 0 6px 6px 0;
+  padding: 1px 14px;
+}
+.guide-body .example {
+  position: relative;
+}
+.guide-body .example button {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  background: #242730;
+  padding: 5px 8px;
+  color: #d3d9e7;
+  font-size: 12px;
+}
+.guide-body .example button:hover {
+  background: #3b3f4e;
+}
+.guide-body .example button svg {
+  width: 14px;
+  height: 14px;
+}
+.guide-body pre {
+  padding: 12px 91px 12px 16px;
+  color: #b3eed7;
+  line-height: 1.65;
+}
+.guide-pager {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  border-top: 1px solid var(--edge);
+  margin-top: 28px;
+  padding-top: 16px;
+}
+.guide-pager button {
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 34px;
+}
+.guide-pager button:has(svg:last-child) {
+  margin-left: auto;
+}
+nav {
+  overflow-y: auto;
+}
+@media (max-width: 740px) {
+  .manual {
+    width: 96vw;
+    height: 94dvh;
+    max-width: 96vw;
+  }
+  .guide-head {
+    padding: 10px;
+    gap: 7px;
+  }
+  .guide-head h2 {
+    font-size: 14px;
+  }
+  .guide-columns {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .guide-menu {
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+    padding: 9px;
+    gap: 6px;
+  }
+  .guide-index {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 1px 0;
+    max-height: 128px;
+  }
+  .guide-index > div > small {
+    display: none;
+  }
+  .guide-index .nav {
+    width: auto;
+    white-space: nowrap;
+    margin: 0;
+    min-height: 38px;
+  }
+  .guide-index .nav small {
+    max-width: 200px;
+    white-space: normal;
+  }
+  .guide-index > small {
+    flex: none;
+    margin: 4px;
+  }
+  .guide-body article {
+    padding: 16px;
+  }
+  .guide-body pre {
+    padding: 43px 12px 12px;
+  }
+  .guide-body article h1 {
+    font-size: 21px;
+  }
+}

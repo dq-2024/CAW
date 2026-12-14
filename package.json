@@ -12,7 +12,8 @@
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "docs/guide.md"
   ],
   "scripts": {
     "build": "pnpm build:cli && vite build web --outDir ../dist/web --emptyOutDir",

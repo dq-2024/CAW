@@ -1,6 +1,14 @@
 # Controlled Agent Workflow
 
-本地工作线交接工具。M1 提供 CLI、项目相对路径、独立权限记录、Git 变化提示和基于文件摘要的冲突检查。可在不运行工作台的情况下切换 Agent。
+本地优先的个人研发工具。通过 Coding Agent 记录创意、立项、接管旧项目和复用经验。在浏览器查阅文档和处理决策。工作台关闭后仍可使用 CLI 继续工作。
+
+**[CAW 安装与使用指南](docs/guide.md)** 覆盖首次安装、练习项目、Agent 交接、四种工作流、故障排查、升级与卸载。工作台左下角的「安装与使用」也可离线查阅。维护者修改指南后重新运行 `pnpm build`。
+
+## 从想法到交付
+
+执行 `caw templates` 查看 Explore、Build、Change 和 Adopt。工作台的「创意库」可直接记录想法、补充、暂缓、放弃或重启。「模板与资产」列出流程与已保存的复用内容。立项、接管、创建工作线与跨项目应用由 Agent 调用 CLI，见 [操作说明](skills/caw-handoff/lifecycle.md)。
+
+从源码运行时用 `node dist/cli.js` 替代 `caw`。本地分发可用 `pnpm build && pnpm pack` 生成包，在独立目录中运行 `npm install --ignore-scripts <包的完整路径>`。使用该目录下的 `node_modules/.bin/caw`。先运行 `caw guides` 预览可选入口及 Skill。卸载指引后可在安装目录执行 `npm uninstall controlled-agent-workflow`，保留个人与项目记录。没有公开发布步骤。
 
 ## 打开工作台
 

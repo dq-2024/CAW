@@ -24,6 +24,7 @@ import {
   CircleDot,
   PanelLeft,
   BookOpen,
+  BookOpenText,
   Monitor,
   Compass,
   Waves,
@@ -44,8 +45,9 @@ import {
   type Item,
 } from './data.js'
 import { Reader } from './reader.js'
-import { Dialog, Details, Status, type Modal } from './details.js'
+import { Guide } from './guide.js'
 import { Library } from './library.js'
+import { Dialog, Details, Status, type Modal } from './details.js'
 import './style.css'
 type Page =
   'home' | 'inbox' | 'agent' | 'blocked' | 'manage' | 'project' | 'docs' | 'ideas' | 'library'
@@ -55,10 +57,10 @@ const nav = {
   inbox: '待我处理',
   agent: '待 Agent 处理',
   blocked: '异常与阻塞',
-  manage: '项目管理',
-  project: '工作线',
   ideas: '创意库',
   library: '模板与资产',
+  manage: '项目管理',
+  project: '工作线',
   docs: '项目文档',
 }
 function ProjectIcon({ i }: { i: number }) {
@@ -70,6 +72,7 @@ function ProjectIcon({ i }: { i: number }) {
   )
 }
 function App() {
+  const [guide, setGuide] = useState(location.hash === '#guide')
   const [data, setData] = useState<Space>()
   const [page, setPage] = useState<Page>('home')
   const [projectKey, choose] = useState('')
@@ -109,20 +112,37 @@ function App() {
       if (!document.hidden) void refresh()
     }
     const hot = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault()
         input.current?.focus()
       }
     }
     const interval = setInterval(focus, 30000)
+    const syncGuide = () => setGuide(location.hash === '#guide')
+    window.addEventListener('hashchange', syncGuide)
     window.addEventListener('focus', focus)
     window.addEventListener('keydown', hot)
     return () => {
       clearInterval(interval)
+      window.removeEventListener('hashchange', syncGuide)
       window.removeEventListener('focus', focus)
       window.removeEventListener('keydown', hot)
     }
   }, [])
+  const openGuide = () => {
+    toggle(false)
+    history.replaceState(null, '', '#guide')
+    setGuide(true)
+  }
+  const help = guide && (
+    <Guide
+      close={() => {
+        history.replaceState(null, '', location.pathname + location.search)
+        setGuide(false)
+      }}
+    />
+  )
   if (!data)
     return (
       <div className="empty">
@@ -132,6 +152,11 @@ function App() {
             重新连接
           </button>
         )}
+        <button className="button" onClick={openGuide}>
+          <BookOpenText />
+          安装与使用
+        </button>
+        {help}
       </div>
     )
   const projects = data.projects
@@ -275,6 +300,8 @@ function App() {
         {navbtn('inbox', Inbox, queue.length)}
         {navbtn('agent', Bot, delegated.length)}
         {navbtn('blocked', TriangleAlert, blocked.length)}
+        {navbtn('ideas', Lightbulb)}
+        {navbtn('library', LibraryBig)}
         <div className="section flex">
           项目{' '}
           <button title="管理项目" className="icon" onClick={() => go('manage')}>
@@ -300,8 +327,6 @@ function App() {
                   {projects.filter((t) => t.projectId === p.projectId).length > 1 && (
                     <small>{p.branch ?? p.root}</small>
                   )}
-        {navbtn('ideas', Lightbulb)}
-        {navbtn('library', LibraryBig)}
                 </span>
                 {p.offline ? <Unplug /> : <small>{p.lines.length}</small>}
               </button>
@@ -315,6 +340,10 @@ function App() {
         )}
         <div className="navbottom">
           {navbtn('manage', FolderKanban)}
+          <button className="nav" onClick={openGuide}>
+            <BookOpenText />
+            安装与使用
+          </button>
           <div className="device">
             <Monitor />
             <span>
@@ -438,6 +467,23 @@ function App() {
                 </label>
               )}
             </div>
+            {page === 'project' && project?.origin && (
+              <div className="origin">
+                <strong>立项依据</strong> {project.origin.summary} · {project.origin.reason}
+                <small>
+                  {project.origin.source} {project.origin.unknowns.join('、')}
+                </small>
+              </div>
+            )}
+            {page === 'project' && project?.adoption && (
+              <div className="origin">
+                <strong>{project.adoption.state === 'verified' ? '接管已验证' : '部分接管'}</strong>{' '}
+                {project.adoption.source}
+                <small>
+                  {project.adoption.verification?.evidence ?? project.adoption.gaps.join('、')}
+                </small>
+              </div>
+            )}
             {page === 'manage' ? (
               <div className="manage">
                 {projects.map((p, i) => (
@@ -467,23 +513,6 @@ function App() {
                           detail: p.name + ' · 只调整个人清单，项目文件保持原样。',
                           confirm: '确认',
                           run: () =>
-            {page === 'project' && project?.origin && (
-              <div className="origin">
-                <strong>立项依据</strong> {project.origin.summary} · {project.origin.reason}
-                <small>
-                  {project.origin.source} {project.origin.unknowns.join('、')}
-                </small>
-              </div>
-            )}
-            {page === 'project' && project?.adoption && (
-              <div className="origin">
-                <strong>{project.adoption.state === 'verified' ? '接管已验证' : '部分接管'}</strong>{' '}
-                {project.adoption.source}
-                <small>
-                  {project.adoption.verification?.evidence ?? project.adoption.gaps.join('、')}
-                </small>
-              </div>
-            )}
                             manage({ action: 'archive', key: p.key, archived: !p.archived }),
                         })
                       }
@@ -538,6 +567,9 @@ function App() {
                       onClick={() => (data.demo ? go('manage') : register())}
                     >
                       {data.demo ? '管理项目' : '登记项目'}
+                    </button>
+                    <button className="text" onClick={openGuide}>
+                      查看安装与使用指南
                     </button>
                   </div>
                 ) : (
@@ -650,6 +682,7 @@ function App() {
         </div>
       )}
       {dialog && <Dialog modal={dialog} close={() => ask(undefined)} refresh={refresh} />}
+      {help}
     </div>
   )
 }
