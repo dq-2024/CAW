@@ -1,6 +1,14 @@
 import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
-import { readFileSync, rmSync, writeFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { Workspace } from '../dist/workspace.js'
@@ -8,6 +16,7 @@ import { makeDemo } from '../dist/demo.js'
 import { server } from '../dist/server.js'
 
 const dir = makeDemo()
+const external = mkdtempSync(join(dir, '..', 'caw-extra-'))
 const space = new Workspace(dir)
 const app = server(space)
 const project = space.read().projects[0]
@@ -107,7 +116,12 @@ try {
   await dialog.getByRole('heading', { name: '常见问题', exact: true }).waitFor()
   const chapters = dialog.locator('.guide-index')
   await btn('安装与启动', chapters).click()
-  await dialog.locator('.example button').first().click()
+  await dialog
+    .locator('.example')
+    .filter({ hasText: 'pnpm install --frozen-lockfile' })
+    .locator('button')
+    .first()
+    .click()
   assert.match(
     await p.evaluate(() => navigator.clipboard.readText()),
     /pnpm install --frozen-lockfile/,
@@ -351,12 +365,22 @@ try {
   await click('清除项目筛选')
   await p.locator('.manage-row').first().getByText('归档', { exact: true }).waitFor()
   await p.setViewportSize({ width: 1280, height: 840 })
-  const extra = join(dir, 'extra')
+  const extra = join(external, 'extra')
   mkdirSync(extra)
-  execFileSync(process.execPath, [resolve('dist/cli.js'), '--root', extra, 'init', '临时空项目'])
-  await p.locator('main').getByRole('button', { name: '登记项目' }).click()
+  execFileSync(process.execPath, [
+    resolve('dist/cli.js'),
+    '--root',
+    extra,
+    'init',
+    '临时空项目',
+    '--local-only',
+  ])
+  await p.locator('main').getByRole('button', { name: '接入项目' }).click()
   await dialog.getByLabel('项目目录').fill(extra)
-  await submit('登记项目')
+  await submit('预览接入')
+  await submit('确认接入')
+  await dialog.waitFor({ state: 'hidden' })
+  await click('项目库')
   const extraRow = p.locator('.manage-row').filter({ hasText: '临时空项目' })
   await extraRow.waitFor()
   renameSync(extra, extra + '-moved')
@@ -383,6 +407,7 @@ try {
       '--root',
       folder,
       'init',
+      '--local-only',
       '示例项目' + i,
     ])
     space.manage({ action: 'register', root: folder, version: space.read().version })
@@ -440,5 +465,6 @@ try {
 } finally {
   await b?.close()
   await app.close()
+  rmSync(external, { recursive: true, force: true })
   rmSync(dir, { recursive: true, force: true })
 }

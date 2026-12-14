@@ -1,3 +1,4 @@
+import { Connect, Welcome } from './onboarding.js'
 import { readRoute, writeRoute, useScroll } from './navigation.js'
 import { Lifecycle } from './lifecycle.js'
 import { useState, useEffect, useRef, lazy, Suspense } from 'react'
@@ -93,6 +94,7 @@ function App() {
   const [returnPage, origin] = useState<Page>(
     Object.hasOwn(nav, route.returnPage) ? (route.returnPage as Page) : 'project',
   )
+  const [onboarding, connect] = useState('')
   const [dialog, ask] = useState<Modal>()
   const [error, fail] = useState('')
   const [toast, notify] = useState('')
@@ -426,9 +428,15 @@ function App() {
             ))}
         </div>
         {!data.demo && (
-          <button className="nav add" onClick={() => register()}>
+          <button
+            className="nav add"
+            onClick={() => {
+              toggle(false)
+              connect('auto')
+            }}
+          >
             <Plus />
-            登记项目
+            接入项目
           </button>
         )}
         <div className="navbottom">
@@ -486,7 +494,19 @@ function App() {
             </button>
           </div>
         )}
-        {page === 'ideas' || page === 'library' ? (
+        {!first && !data.demo && page === 'home' ? (
+          <div className="content">
+            {projects.length > 0 && (
+              <div className="notice">
+                没有可用的工作副本。
+                <button className="text" onClick={() => go('manage')}>
+                  查看失联或已归档项目
+                </button>
+              </div>
+            )}
+            <Welcome connect={connect} ideas={() => go('ideas')} help={openGuide} />
+          </div>
+        ) : page === 'ideas' || page === 'library' ? (
           <Library
             doc={doc}
             line={openLine}
@@ -549,9 +569,15 @@ function App() {
               </div>
               {page === 'manage' ? (
                 !data.demo && (
-                  <button className="button primary" onClick={() => register()}>
+                  <button
+                    className="button primary"
+                    onClick={() => {
+                      toggle(false)
+                      connect('auto')
+                    }}
+                  >
                     <Plus />
-                    登记项目
+                    接入项目
                   </button>
                 )
               ) : page === 'project' && project ? (
@@ -763,14 +789,12 @@ function App() {
                   <div className="empty init">
                     <Layers3 />
                     <h2>从本地项目开始</h2>
-                    <p>
-                      在项目目录运行 <code>caw init</code>，再登记项目以查看进展。
-                    </p>
+                    <p>接入项目后即可在这里查看工作线。</p>
                     <button
                       className="button primary"
-                      onClick={() => (data.demo ? go('manage') : register())}
+                      onClick={() => (data.demo ? go('manage') : connect('auto'))}
                     >
-                      {data.demo ? '管理项目' : '登记项目'}
+                      {data.demo ? '管理项目' : '接入项目'}
                     </button>
                     <button className="text" onClick={openGuide}>
                       查看安装与使用指南
@@ -887,6 +911,22 @@ function App() {
           <CheckCircle2 />
           {toast}
         </div>
+      )}
+      {onboarding && (
+        <Connect
+          initial={onboarding}
+          close={() => connect('')}
+          finish={async (key) => {
+            const updated = await api<Space>('workspace')
+            const p = updated.projects.find((item) => item.key === key)
+            if (!p) throw new Error('已写入，但副本暂不可用，请刷新项目库。')
+            seq.current++
+            setData(updated)
+            connect('')
+            go('project', p)
+            notify('已接入 · ' + p.name)
+          }}
+        />
       )}
       {dialog && <Dialog modal={dialog} close={() => ask(undefined)} refresh={refresh} />}
       {help}

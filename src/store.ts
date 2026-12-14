@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
   closeSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -11,7 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname } from 'node:path'
 import {
   CawError,
   id,
@@ -190,4 +191,23 @@ export class Store {
     })
     return version(value, raw)
   }
+}
+
+// Never cross a nested repository, the personal workspace or an incomplete CAW directory.
+export function discover(directory: string, workspace: string) {
+  if (!existsSync(directory)) throw new CawError('NOT_FOUND', '项目目录不存在，请核对 --root')
+  const start = realpathSync(directory)
+  const home = realpathSyncIfPresent(workspace)
+  for (let dir = start; ; dir = dirname(dir)) {
+    if (dir === home) break
+    if (join(dir, '.caw') !== home && lstatSync(join(dir, '.caw'), { throwIfNoEntry: false })) {
+      local(dir, '.caw/project.json')
+      return dir
+    }
+    if (existsSync(join(dir, '.git')) || dirname(dir) === dir) break
+  }
+  return start
+}
+function realpathSyncIfPresent(path: string) {
+  return existsSync(path) ? realpathSync(path) : path
 }

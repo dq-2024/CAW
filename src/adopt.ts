@@ -29,7 +29,7 @@ const text = z.string().trim().min(1)
 const migration = z.strictObject({
   name: text,
   source: text,
-  refs: z.array(relativeFile).min(1),
+  refs: z.array(relativeFile),
   gaps: z.array(text),
   checklist: z.array(auditItem).optional(),
   work: z
@@ -104,6 +104,8 @@ export function adopt(directory: string, data?: unknown) {
     }
     throw new CawError('EXISTS', '已有 .caw，请先核对原项目，不自动覆盖')
   }
+  if (!definition.refs.length && !definition.gaps.length)
+    throw new CawError('MISSING_INPUT', '无依据时必须记录接管缺口')
   const references = track(root, definition.refs)
   if (references.some((r) => !r.digest))
     throw new CawError('MISSING_INPUT', '引用必须是现有普通文件', references)

@@ -5,3 +5,4 @@ coverage/
 *.tsbuildinfo
 .caw/**/*.lock
 .caw/**/*.tmp
+releases/

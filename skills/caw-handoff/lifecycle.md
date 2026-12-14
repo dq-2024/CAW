@@ -1,6 +1,10 @@
 # CAW 本地操作说明
 
-使用 Node.js 24。下列对象通过标准输入传给带 `--stdin` 的命令。个人目录可通过 `--workspace` 或 `CAW_HOME` 指定，项目目录可通过 `--root` 指定。ID 使用小写字母、数字、短横线与下划线。先读 `caw --help` 和 `caw templates`。
+离线包已自带运行时，源码用户使用 Node.js 24。下列对象通过标准输入传给带 `--stdin` 的命令。个人目录可通过 `--workspace` 或 `CAW_HOME` 指定，项目目录可通过 `--root` 指定。ID 使用小写字母、数字、短横线与下划线。先读 `caw --help` 和 `caw templates`。
+
+## 首次接入
+
+在项目目录使用 `caw setup --preview --json`，有明确的初始讨论目标时加 `--goal`。展示真实目录、保留项、写入范围和待核实问题。确认后保留相同参数并用 `--confirm <confirmation>` 替换 `--preview`。若返回预览但没有 entry，仍未接入。对非空目录不要绕过确认。已有入口不自动覆盖，可用 `--skip-guides`。接入后用 `caw doctor` 和 `caw summary --json` 核对，必要时用 `caw --no-open` 获取工作台直达地址。
 
 ## Explore · 创意不依赖仓库
 
@@ -37,7 +41,7 @@ caw idea map
 
 ## Adopt · 旧工程
 
-先运行 `caw adopt` 检查项目指引、文档和 Git 状态。Agent 核对业务代码及在途任务，用户确认迁移清单后再执行。向 `caw adopt --stdin` 提交以下格式，存在指引冲突时补充 resolution。复用预览的 confirmation 作为 confirm 再提交。保留原文档、工程结构及指引，导入的工作线仅可讨论。按实际目录在工作台登记。
+先运行 `caw adopt` 检查项目指引、文档和 Git 状态。Agent 核对业务代码及在途任务，用户确认迁移清单后再执行。向 `caw adopt --stdin` 提交以下格式，存在指引冲突时补充 resolution。复用预览的 confirmation 作为 confirm 再提交。保留原文档、工程结构及指引，导入的工作线仅可讨论。确认后默认登记，仍需核对接管清单和指引。
 
 ```json
 {"name":"旧项目","source":"原任务清单","refs":["README.md"],"gaps":["尚未完成接续验证"],"work":[{"id":"review","goal":"核对旧任务","source":"历史记录","next":"确认中断位置"}]}

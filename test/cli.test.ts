@@ -48,7 +48,7 @@ function report(expected: string) {
 }
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'caw-m1-'))
-  run(['init', '临时项目'])
+  run(['init', '临时项目', '--local-only'])
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 

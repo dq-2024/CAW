@@ -214,9 +214,9 @@ function describe(store: Store, lines: Work[], path: string, digest: string) {
 export class Workspace {
   readonly directory: string
   private readonly cache = new Map<string, { stamp: string; body: string; digest: string }>()
-  constructor(directory: string) {
-    mkdirSync(directory, { recursive: true, mode: 0o700 })
-    this.directory = realpathSync(directory)
+  constructor(directory: string, readOnly = false) {
+    if (!readOnly) mkdirSync(directory, { recursive: true, mode: 0o700 })
+    this.directory = existsSync(directory) ? realpathSync(directory) : directory
   }
   private get file() {
     return local(this.directory, 'workspace.json')

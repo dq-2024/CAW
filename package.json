@@ -17,6 +17,8 @@
   ],
   "scripts": {
     "build": "pnpm build:cli && vite build web --outDir ../dist/web --emptyOutDir",
+    "bundle": "pnpm build && node scripts/bundle.mjs",
+    "test:bundle": "node test/bundle.mjs",
     "build:cli": "tsc -p tsconfig.build.json",
     "ui": "node dist/cli.js ui",
     "typecheck": "tsc --noEmit",
