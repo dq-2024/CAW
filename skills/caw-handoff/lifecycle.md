@@ -37,8 +37,30 @@ caw idea map
 
 完成一次脱离旧系统的真实 Change 后，向 `caw adoption --stdin` 提交 `{"action":"verify","line":"<change-id>","expected":"<token>","independent":true,"evidence":"<验证依据>","resolved":"<缺口处理>"}`。只在核实独立工作后使用。需要回退时停止写入，使用 `{"action":"restore"}` 预览，再加 confirm 执行。只将 .caw 移至备份目录，保留独立业务改动。恢复管理时先确认没有新的 .caw，再把备份改回原名。
 
+## 项目概览、历史与文档索引
+
+在目标项目运行 `caw project --json`，核对项目 ID，读取 project、token 与带依据核对结果的 events。通过 `caw project --stdin` 每次提交一个对象，expected 使用本次读取的项目 token。冲突时重新比较，不能替换 token 盲重试。以下示例仅说明格式，按实际决定和来源填写。
+
+```json
+{"action":"brief","expected":"<项目 token>","brief":{"phase":"原型验证","goal":"验证离线记录","focus":"路线保存","priority":"high","version":"v0.2","next":"开展路测","risks":["存储空间有限"],"milestones":[{"name":"M1","status":"进行中","ref":"docs/plan.md"}]},"reason":"已确认首轮范围","source":"产品评审"}
+```
+
+只提交有变动的字段。数组按整组更新，保留原有条目。项目阶段可选创意探索、原型验证、产品定义、MVP 开发、发布验收、持续迭代、稳定维护、暂缓或已结束。里程碑可选计划中、进行中、已完成或暂缓。仅在需要清空字段时用 `replace: true` 并传完整的新概览。记录不等于工程授权。
+
+```json
+{"action":"event","expected":"<项目 token>","type":"决策","title":"先保留本地导出","reason":"当前不需要多端同步","source":"范围评审","ref":"docs/plan.md"}
+```
+
+项目决策可加 supersedes 指向被替代的有效项目决策 ID。ref 可省略。引用只接受非隐藏的项目内 Markdown 文件。保留理由与来源，链接打开当前内容。不要补造旧决定的时间。
+
+```json
+{"action":"classify","expected":"<项目 token>","path":"docs/plan.md","content":"<已核对原文的 SHA-256>","metadata":{"purpose":"计划执行","status":"当前有效","lines":[],"milestone":"M1","version":"v0.2"}}
+```
+
+先阅读原文，用 `shasum -a 256 docs/plan.md` 核对指纹。用途可选产品需求、探索调研、设计、工程架构、计划执行、决策、测试交付、复盘经验、其他。状态可选当前有效、待确认、草稿、已替代、归档。lines 填工作线 ID，项目级传空数组。里程碑必须已登记，版本和里程碑都可省略。资料未确认时保留待确认。
+
 ## 复用资产和可选入口
 
-- `caw asset lean --stdin` 使用 `{"work":"offline","principle":"先验证核心路径","skill":"caw-handoff"}`。先审阅通用文字与检查项，移除私有信息，确认后附 confirm 重提。个人库中的 JSON 可直接编辑，读取时校验。结构检查无法识别所有敏感文字，仍需人工核对。
+- `caw asset lean --stdin` 使用 `{"work":"offline","principle":"先验证核心路径","skill":"caw-handoff"}`。可选 applicability 说明适用条件。先审阅通用文字与检查项，移除私有信息，确认后附 confirm 重提。个人库中的 JSON 可直接编辑，读取时校验。结构检查无法识别所有敏感文字，仍需人工核对。
 - `caw asset lean` 获取最新 version。目标项目的 build 或 change 输入加 asset 和 assetVersion，重新核对本次方案、路径与权限。只带入确认的内容，Skill 名称需要在宿主上单独核实。
 - `caw guides` 预览入口。用 `caw guides --stdin` 传 `{"action":"install","confirm":"<confirmation>"}` 安装。卸载时先传 `{"action":"uninstall"}` 查看清单，再加 confirm 执行。保留已有文件和用户修改过的指引。
