@@ -1,4 +1,6 @@
-import { useState, useEffect, useRef } from 'react'
+import { readRoute, writeRoute, useScroll } from './navigation.js'
+import { Lifecycle } from './lifecycle.js'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowLeft,
@@ -19,7 +21,6 @@ import {
   Folder,
   Command,
   Pause,
-  Activity,
   CheckCircle2,
   CircleDot,
   PanelLeft,
@@ -37,15 +38,17 @@ import {
   api,
   time,
   state,
+  states,
   values,
   needs,
+  blocked as isBlocked,
   priority,
   type Space,
   type Project,
   type Item,
 } from './data.js'
 import { Reader } from './reader.js'
-import { Guide } from './guide.js'
+const Guide = lazy(() => import('./guide.js').then((m) => ({ default: m.Guide })))
 import { Library } from './library.js'
 import { Dialog, Details, Status, type Modal } from './details.js'
 import { Overview, Portfolio, recent } from './project.js'
@@ -77,20 +80,57 @@ function ProjectIcon({ i }: { i: number }) {
 function App() {
   const [guide, setGuide] = useState(location.hash === '#guide')
   const [data, setData] = useState<Space>()
-  const [tab, setTab] = useState('项目概览')
-  const [page, setPage] = useState<Page>('home')
-  const [projectKey, choose] = useState('')
-  const [selected, pick] = useState('')
-  const [filter, filterBy] = useState('all')
-  const [query, search] = useState('')
-  const [path, setPath] = useState('')
-  const [returnPage, origin] = useState<Page>('project')
+  const [route] = useState(readRoute)
+  const [tab, setTab] = useState(route.tab)
+  const [page, setPage] = useState<Page>(
+    Object.hasOwn(nav, route.page) ? (route.page as Page) : 'home',
+  )
+  const [projectKey, choose] = useState(route.projectKey)
+  const [selected, pick] = useState(route.selected)
+  const [filter, filterBy] = useState(route.filter)
+  const [query, search] = useState(route.query)
+  const [path, setPath] = useState(route.path)
+  const [returnPage, origin] = useState<Page>(
+    Object.hasOwn(nav, route.returnPage) ? (route.returnPage as Page) : 'project',
+  )
   const [dialog, ask] = useState<Modal>()
   const [error, fail] = useState('')
   const [toast, notify] = useState('')
-  const [mobile, show] = useState(false)
+  const [mobile, show] = useState(route.mobile)
   const [menu, toggle] = useState(false)
   const [busy, wait] = useState(false)
+  const [processed, retain] = useState('')
+  useEffect(() => {
+    const restore = () => {
+      const r = readRoute()
+      setPage(Object.hasOwn(nav, r.page) ? (r.page as Page) : 'home')
+      setTab(r.tab)
+      choose(r.projectKey)
+      pick(r.selected)
+      search(r.query)
+      filterBy(r.filter)
+      show(r.mobile)
+      setPath(r.path)
+      origin(r.returnPage as Page)
+      retain('')
+    }
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [])
+  useEffect(() => {
+    writeRoute({
+      page,
+      tab,
+      projectKey,
+      selected,
+      filter,
+      query,
+      path: page === 'docs' ? path : '',
+      returnPage,
+      mobile,
+    })
+  }, [page, tab, projectKey, selected, filter, query, path, returnPage, mobile])
+  useScroll([page, projectKey, tab, selected].join('/'), !!data)
   const input = useRef<HTMLInputElement>(null)
   const seq = useRef(0)
   useEffect(() => {
@@ -136,16 +176,18 @@ function App() {
   }, [])
   const openGuide = () => {
     toggle(false)
-    history.replaceState(null, '', '#guide')
+    history.replaceState(history.state, '', '#guide')
     setGuide(true)
   }
   const help = guide && (
-    <Guide
-      close={() => {
-        history.replaceState(null, '', location.pathname + location.search)
-        setGuide(false)
-      }}
-    />
+    <Suspense fallback={<div className="toast">正在打开指南…</div>}>
+      <Guide
+        close={() => {
+          history.replaceState(history.state, '', location.pathname + location.search)
+          setGuide(false)
+        }}
+      />
+    </Suspense>
   )
   if (!data)
     return (
@@ -169,7 +211,12 @@ function App() {
   const all = available.flatMap(values)
   const queue = all.filter((i) => needs(i.line))
   const delegated = all.filter((i) => state(i.line) === 'agent')
-  const blocked = all.filter((i) => state(i.line) === 'blocked')
+  const blocked = all.filter((i) => isBlocked(i.line))
+  const rank = { high: 2, normal: 1, low: 0 }
+  const importance = (i: Item) =>
+    rank[i.project.metadata?.project.brief?.priority ?? 'normal'] + rank[i.line.work.priority]
+  const entered = (i: Item) =>
+    Date.parse(i.line.work.transitions?.at(-1)?.at ?? i.line.work.lastReport?.at ?? '') || 0
   const base =
     page === 'project' || page === 'docs'
       ? project
@@ -188,10 +235,13 @@ function App() {
         filter === 'all' ||
         (filter === 'pending' && needs(l)) ||
         (filter === 'agent' && state(l) === 'agent') ||
-        (filter === 'blocked' && state(l) === 'blocked') ||
-        (filter === 'active' && ['active', 'ready'].includes(state(l))) ||
-        (filter === 'paused' && ['paused', 'pauseRequested'].includes(state(l))) ||
-        (filter === 'done' && state(l) === 'completed')
+        (filter === 'blocked' && isBlocked(l)) ||
+        (filter === 'active' && state(l) === 'active') ||
+        (filter === 'paused' && state(l) === 'paused') ||
+        (filter === 'done' && state(l) === 'completed') ||
+        (filter === 'closed' && state(l) === 'closed') ||
+        (filter === 'ready' && state(l) === 'ready') ||
+        (filter === 'pauseRequested' && state(l) === 'pauseRequested')
       return (
         match &&
         (l.work.goal + ' ' + l.work.id + ' ' + p.name)
@@ -201,19 +251,38 @@ function App() {
     })
     .sort(
       (a, b) =>
-        Number(needs(b.line)) - Number(needs(a.line)) ||
-        (Date.parse(b.line.work.lastReport?.at ?? '') || 0) -
-          (Date.parse(a.line.work.lastReport?.at ?? '') || 0),
+        Number(needs(b.line) || isBlocked(b.line)) - Number(needs(a.line) || isBlocked(a.line)) ||
+        importance(b) - importance(a) ||
+        entered(a) - entered(b),
     )
   const keyOf = (i: Item) => i.project.key + ':' + i.line.work.id
-  const current = visible.find((i) => keyOf(i) === selected) ?? visible[0]
+  const held =
+    processed === selected &&
+    selected &&
+    ['inbox', 'agent', 'blocked', 'home', 'project'].includes(page)
+      ? all.find((i) => keyOf(i) === selected)
+      : undefined
+  const current = held ?? (selected ? visible.find((i) => keyOf(i) === selected) : visible[0])
+  const advanceSelection = () => {
+    const next = visible.find((i) => keyOf(i) !== processed)
+    retain('')
+    pick(next ? keyOf(next) : '')
+    if (next) choose(next.project.key)
+    show(!!next)
+  }
+  const unseen = projects.filter(
+    (p) => !p.archived && (p.offline || p.errors.length || p.summary?.attention.length),
+  )
+  const groupCount = new Set(available.map((p) => p.projectId)).size
   const duplicates = (p: Project) => available.filter((o) => o.projectId === p.projectId).length > 1
   const select = (i: Item) => {
+    retain('')
     pick(keyOf(i))
     choose(i.project.key)
     show(true)
   }
   const go = (next: Page, p?: Project) => {
+    retain('')
     setPage(next)
     setTab('项目概览')
     choose(p?.key ?? '')
@@ -224,7 +293,8 @@ function App() {
     toggle(false)
   }
   const doc = (path: string, p: Project) => {
-    if (current) pick(keyOf(current))
+    if (current && (!['project', 'library'].includes(page) || tab === '工作线'))
+      pick(keyOf(current))
     origin(page)
     setPath(path)
     choose(p.key)
@@ -257,6 +327,7 @@ function App() {
         change: { ...change, expected: l.token },
       })
       pick(keyOf(current))
+      retain(keyOf(current))
       notify(l.work.goal + ' · 已保存至工作线')
       await refresh()
     } catch (e) {
@@ -281,24 +352,21 @@ function App() {
   const title = page === 'project' || page === 'docs' ? (project?.name ?? '项目不可用') : nav[page]
   const metrics = [
     { id: 'pending', label: '待我处理', icon: Inbox, n: queue.length },
+    { id: 'agent', label: '待 Agent 处理', icon: Bot, n: delegated.length },
+    { id: 'blocked', label: '阻塞与复核', icon: TriangleAlert, n: blocked.length },
     {
-      id: 'active',
-      label: '推进中',
-      icon: Activity,
-      n: all.filter((i) => ['active', 'ready'].includes(state(i.line))).length,
-    },
-    {
-      id: 'paused',
-      label: '已暂停',
+      id: 'pauseRequested',
+      label: '待暂停确认',
       icon: Pause,
-      n: all.filter((i) => state(i.line).startsWith('pause')).length,
+      n: all.filter((i) => state(i.line) === 'pauseRequested').length,
     },
-    {
-      id: 'done',
-      label: '已完成',
-      icon: CheckCircle2,
-      n: all.filter((i) => state(i.line) === 'completed').length,
-    },
+  ]
+  const secondary = [
+    { id: 'ready', label: '待接手' },
+    { id: 'active', label: '进行中' },
+    { id: 'paused', label: '已暂停' },
+    { id: 'done', label: '已完成' },
+    { id: 'closed', label: '已关闭' },
   ]
   const navbtn = (name: Page, Icon: typeof Inbox, n?: number) => (
     <button className={'nav ' + (page === name ? 'chosen' : '')} onClick={() => go(name)}>
@@ -324,7 +392,7 @@ function App() {
         {navbtn('ideas', Lightbulb)}
         {navbtn('library', LibraryBig)}
         <div className="section flex">
-          最近动态
+          关注与最近动态
           <button title="查看全部项目" className="icon" onClick={() => go('manage')}>
             <FolderKanban />
           </button>
@@ -333,8 +401,8 @@ function App() {
           {projects
             .filter((p) => !p.archived)
             .map((p) => ({ p, at: recent(p) }))
-            .sort((a, b) => b.at.localeCompare(a.at))
-            .slice(0, 5)
+            .sort((a, b) => Number(!!b.p.pinned) - Number(!!a.p.pinned) || b.at.localeCompare(a.at))
+            .filter((x, i) => i < 5 || x.p.pinned)
             .map((x) => x.p)
             .map((p) => (
               <button
@@ -470,7 +538,12 @@ function App() {
                   <small>
                     {page === 'manage'
                       ? '比较各项目的阶段、当前重点与风险，管理本地工作副本'
-                      : available.length + ' 个项目 · ' + all.length + ' 条工作线'}
+                      : groupCount +
+                        ' 个项目 · ' +
+                        available.length +
+                        ' 个副本 · ' +
+                        all.length +
+                        ' 条工作线'}
                   </small>
                 )}
               </div>
@@ -493,7 +566,11 @@ function App() {
                     ref={input}
                     aria-label="搜索工作线"
                     value={query}
-                    onChange={(e) => search(e.target.value)}
+                    onChange={(e) => {
+                      retain('')
+                      pick('')
+                      search(e.target.value)
+                    }}
                     placeholder="搜索项目或工作线"
                   />
                   <kbd>
@@ -504,7 +581,14 @@ function App() {
             </div>
             {page === 'project' && project && (
               <div className="tabs">
-                {['项目概览', '工作线', '决策与历史'].map((t) => (
+                {[
+                  '项目概览',
+                  '版本与里程碑',
+                  '工作线',
+                  '决策与历史',
+                  '动态摘要',
+                  ...(project.adoption ? ['接管清单'] : []),
+                ].map((t) => (
                   <button
                     key={t}
                     aria-pressed={tab === t}
@@ -545,8 +629,32 @@ function App() {
               <Portfolio
                 projects={projects}
                 open={(p) => go('project', p)}
+                drill={(p, f) => {
+                  go('project', p)
+                  if (f === 'history' || f === 'summary')
+                    setTab(f === 'history' ? '决策与历史' : '动态摘要')
+                  else {
+                    setTab('工作线')
+                    filterBy(f)
+                  }
+                }}
                 actions={(p) => (
                   <>
+                    {!p.archived && (
+                      <button
+                        className="text"
+                        onClick={async () => {
+                          try {
+                            await manage({ action: 'pin', key: p.key, pinned: !p.pinned })
+                            await refresh()
+                          } catch (e) {
+                            fail((e as Error).message)
+                          }
+                        }}
+                      >
+                        {p.pinned ? '取消关注' : '固定关注'}
+                      </button>
+                    )}
                     {!data.demo && (
                       <button className="button" onClick={() => register(p)}>
                         <FolderOpen />
@@ -561,7 +669,13 @@ function App() {
                           detail: p.name + ' · 只调整个人清单，项目文件保持原样。',
                           confirm: '确认',
                           run: () =>
-                            manage({ action: 'archive', key: p.key, archived: !p.archived }),
+                            manage({ action: 'archive', key: p.key, archived: !p.archived }).then(
+                              () =>
+                                notify(
+                                  p.name +
+                                    (p.archived ? ' · 已恢复' : ' · 已归档，可在「已归档」中恢复'),
+                                ),
+                            ),
                         })
                       }
                     >
@@ -571,11 +685,23 @@ function App() {
                   </>
                 )}
               />
+            ) : page === 'project' &&
+              project &&
+              ['动态摘要', '接管清单', '版本与里程碑'].includes(tab) ? (
+              <Lifecycle
+                key={project.key + tab}
+                project={project}
+                tab={tab}
+                save={saveProject}
+                open={(l) => openLine(project, l)}
+                doc={(path) => doc(path, project)}
+              />
             ) : page === 'project' && project && tab !== '工作线' ? (
               <Overview
                 key={project.key}
                 project={project}
                 history={tab === '决策与历史'}
+                navigate={setTab}
                 more={() => setTab('决策与历史')}
                 doc={(path) => doc(path, project)}
                 open={(l) => openLine(project, l)}
@@ -590,6 +716,7 @@ function App() {
                         key={id}
                         className={id + ' ' + (filter === id ? 'on' : '')}
                         onClick={() => {
+                          retain('')
                           filterBy(filter === id ? 'all' : id)
                           pick('')
                           show(false)
@@ -602,6 +729,34 @@ function App() {
                         <b>{n}</b>
                       </button>
                     ))}
+                  </div>
+                )}
+                {page === 'home' && unseen.length > 0 && (
+                  <div className="notice">
+                    项目待核对 ·{' '}
+                    {unseen.map((p) => (
+                      <button
+                        className="text"
+                        key={p.key}
+                        onClick={() => {
+                          go(p.offline ? 'manage' : 'project', p)
+                          if (!p.offline) setTab('动态摘要')
+                        }}
+                      >
+                        {p.name} ·{' '}
+                        {p.offline ? '无法检查' : (p.summary?.attention.length ?? 0) + ' 项'}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {held && (
+                  <div className="outcome">
+                    <span>
+                      已保存 · {held.line.work.goal} · {states[state(held.line)]}
+                    </span>
+                    <button className="text" onClick={advanceSelection}>
+                      {visible.some((i) => keyOf(i) !== processed) ? '处理下一项' : '返回清单'}
+                    </button>
                   </div>
                 )}
                 {!first ? (
@@ -636,14 +791,14 @@ function App() {
                             aria-label="筛选状态"
                             value={filter}
                             onChange={(e) => {
+                              retain('')
                               filterBy(e.target.value)
                               pick('')
                             }}
                           >
                             <option value="all">全部状态</option>
-                            <option value="agent">待 Agent 处理</option>
-                            <option value="blocked">异常与阻塞</option>
-                            {metrics.map((m) => (
+
+                            {[...metrics, ...secondary].map((m) => (
                               <option key={m.id} value={m.id}>
                                 {m.label}
                               </option>
@@ -658,7 +813,9 @@ function App() {
                           return (
                             <button
                               key={keyOf(i)}
-                              className={'row ' + (i === current ? 'picked' : '')}
+                              className={
+                                'row ' + (current && keyOf(i) === keyOf(current) ? 'picked' : '')
+                              }
                               onClick={() => select(i)}
                             >
                               <ProjectIcon i={projects.indexOf(p)} />
@@ -699,6 +856,7 @@ function App() {
                       <Details
                         key={keyOf(current)}
                         item={current}
+                        version={data.version}
                         doc={(path) => doc(path, current.project)}
                         act={act}
                         ask={ask}

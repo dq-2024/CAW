@@ -1,3 +1,5 @@
+import { useRemember } from './navigation.js'
+import { Prompt } from './lifecycle.js'
 import { useState, type ReactNode } from 'react'
 import {
   ArrowUpRight,
@@ -12,7 +14,18 @@ import {
   ChevronRight,
   FileText,
 } from 'lucide-react'
-import { labels, priority, needs, state, states, time, type Project, type Line } from './data.js'
+import {
+  blocked as isBlocked,
+  nextAction,
+  labels,
+  priority,
+  needs,
+  state,
+  states,
+  time,
+  type Project,
+  type Line,
+} from './data.js'
 import { Metadata, type Save } from './metadata.js'
 import { Status } from './details.js'
 
@@ -47,6 +60,25 @@ export function historyOf(p: Project) {
   for (const line of p.lines) {
     const w = line.work,
       f = w.workflow
+    for (const review of w.reviews ?? [])
+      result.push({
+        line,
+        type: '复核',
+        title: w.goal + ' · 已核对交付后变化',
+        at: review.at,
+        source: review.source,
+        reason: review.reason,
+      })
+    for (const rev of f?.revisions ?? [])
+      result.push({
+        line,
+        type: '需求变更',
+        title: '重新核对方案 · ' + w.goal,
+        reason: rev.reason,
+        source: rev.source,
+        ref: rev.previous.plan,
+        at: rev.at,
+      })
     for (const d of w.decisions) {
       const match = line.review.decisions.find((r) => r.path === d.ref && r.previous === d.digest)
       result.push({
@@ -65,10 +97,14 @@ export function historyOf(p: Project) {
         type: '审批',
         title:
           labels[a.kind] + ' · ' + { approve: '通过', reject: '驳回', revoke: '撤销' }[a.outcome],
-        reason: a.reason,
+        reason: (a.reconsider ? '明确改判 · ' : '') + a.reason,
         source: a.source + ' · r' + a.revision,
         at: a.at,
-        ref: a.kind === 'accept' ? f?.snapshot.artifact : f?.snapshot.plan,
+        ref:
+          a.kind === 'accept'
+            ? f?.snapshot.artifact
+            : (f?.revisions?.find((rev) => rev.revision > a.revision)?.previous.plan ??
+              f?.snapshot.plan),
         warning: a.binding !== line.gates?.bindings[a.kind] ? '当前依据与当时绑定不一致' : '',
       })
     for (const t of w.transitions ?? []) {
@@ -87,7 +123,7 @@ export function historyOf(p: Project) {
         source: '工作线记录 · r' + t.revision,
         ref: t.status === 'completed' ? f?.snapshot.artifact : undefined,
         warning:
-          t.status === 'completed' && line.gates?.issues.length ? '当前交付依据需要复核' : '',
+          t.status === 'completed' && state(line) === 'recheck' ? '当前交付依据需要复核' : '',
       })
     }
     if (w.lastReport)
@@ -119,7 +155,7 @@ export function recent(p: Project) {
   return historyOf(p)[0]?.at ?? ''
 }
 const missing = '未记录'
-const marked = (l: Line) => needs(l) || state(l) === 'blocked'
+const marked = (l: Line) => needs(l) || isBlocked(l)
 export function Overview({
   project: p,
   history,
@@ -127,6 +163,7 @@ export function Overview({
   open,
   save,
   more,
+  navigate,
 }: {
   project: Project
   history: boolean
@@ -134,14 +171,21 @@ export function Overview({
   open: (l: Line) => void
   save: Save
   more: () => void
+  navigate: (tab: string) => void
 }) {
   const [edit, setEdit] = useState<'brief' | 'event'>()
-  const [filter, setFilter] = useState('')
+  const [filter, setFilter] = useRemember('history:' + p.key, '关键记录')
   const b = p.metadata?.project.brief
   const ms = b?.milestones ?? []
   const events = historyOf(p)
   const list = history
-    ? events.filter((e) => !filter || e.type === filter)
+    ? events.filter(
+        (e) =>
+          !filter ||
+          (filter === '关键记录'
+            ? !['最近反馈', '工作线变化'].includes(e.type)
+            : e.type === filter),
+      )
     : events
         .filter((e) => e.type === '决策' || e.type === '交付' || e.type === '需求变更')
         .slice(0, 3)
@@ -169,6 +213,7 @@ export function Overview({
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           >
+            <option value="关键记录">关键记录</option>
             <option value="">全部记录</option>
             {[...new Set(events.map((e) => e.type))].map((t) => (
               <option key={t}>{t}</option>
@@ -209,7 +254,7 @@ export function Overview({
       {!list.length && <p className="muted">暂无相关记录</p>}
     </section>
   )
-  const done = p.lines.filter((l) => state(l) === 'completed')
+  const done = p.lines.filter((l) => l.work.status === 'completed')
   const pending = p.lines.filter(marked)
   const latest = p.metadata?.events.at(-1)
   return (
@@ -241,6 +286,13 @@ export function Overview({
               </button>
             </div>
             <h2>{b?.goal ?? p.origin?.summary ?? '项目目标未记录'}</h2>
+            {!p.lines.length && (
+              <div className="starter">
+                <strong>{p.adoption ? '继续接管' : '从产品定义开始'}</strong>
+                <Prompt project={p} intent="梳理产品定义" />
+                <Prompt project={p} intent="准备首条工作线" />
+              </div>
+            )}
             <div className="focus-pair">
               <div>
                 <small>当前重点</small>
@@ -250,6 +302,14 @@ export function Overview({
                 <small>下一步</small>
                 {b?.next ?? missing}
               </div>
+            </div>
+            <div className="links summary-jump">
+              <button className="text" onClick={() => navigate('动态摘要')}>
+                交接与变化 <ArrowUpRight />
+              </button>
+              <button className="text" onClick={() => navigate('版本与里程碑')}>
+                查看版本范围 <ArrowUpRight />
+              </button>
             </div>
             <small>
               {!b?.goal && p.origin ? '目标取自立项摘要 · ' : ''}
@@ -269,7 +329,7 @@ export function Overview({
                 已完成 {ms.filter((m) => m.status === '已完成').length} / {ms.length}
               </small>
             </div>
-            {ms.map((m) => (
+            {ms.slice(0, 4).map((m) => (
               <div
                 className={
                   'milestone ' +
@@ -291,6 +351,11 @@ export function Overview({
                 <small>{m.status}</small>
               </div>
             ))}
+            {ms.length > 4 && (
+              <button className="text" onClick={() => navigate('版本与里程碑')}>
+                查看全部 {ms.length} 项
+              </button>
+            )}
             {!ms.length && <p className="muted">尚未登记里程碑</p>}
           </section>
           <section className="surface progress">
@@ -304,7 +369,7 @@ export function Overview({
               <div className="progress-track">
                 {[
                   ...done,
-                  ...pending,
+                  ...pending.filter((l) => !done.includes(l)),
                   ...p.lines.filter((l) => !done.includes(l) && !marked(l)),
                 ].map((l) => (
                   <span
@@ -321,6 +386,7 @@ export function Overview({
                   Number(marked(b)) - Number(marked(a)) ||
                   Number(done.includes(a)) - Number(done.includes(b)),
               )
+              .slice(0, 4)
               .map((l) => (
                 <div className="line-summary" key={l.work.id}>
                   <button onClick={() => open(l)}>
@@ -334,11 +400,16 @@ export function Overview({
                   {l.work.workflow &&
                     (done.includes(l) || state(l) === 'accept') &&
                     ref(l.work.workflow.snapshot.artifact)}
-                  {done.includes(l) && !!l.gates?.issues.length && (
+                  {state(l) === 'recheck' && (
                     <small className="amber">交付后依据有变化，请查看工作线复核</small>
                   )}
                 </div>
               ))}
+            {p.lines.length > 4 && (
+              <button className="text" onClick={() => navigate('工作线')}>
+                查看全部 {p.lines.length} 条工作线
+              </button>
+            )}
             {!p.lines.length && <p className="muted">尚未创建工作线</p>}
           </section>
           <section className="surface risks">
@@ -359,7 +430,7 @@ export function Overview({
                   <small>
                     {states[state(l)]} · {l.work.goal}
                   </small>
-                  {l.work.next}
+                  {nextAction(l)}
                 </button>
               ))}
           </section>
@@ -373,27 +444,35 @@ export function Portfolio({
   projects,
   open,
   actions,
+  drill,
 }: {
   projects: Project[]
   open: (p: Project) => void
   actions: (p: Project) => ReactNode
+  drill: (p: Project, f: string) => void
 }) {
-  const [filter, change] = useState('')
-  const [query, find] = useState('')
-  const [sort, order] = useState('')
+  const [filter, change] = useRemember('portfolio-filter')
+  const [query, find] = useRemember('portfolio-search')
+  const [sort, order] = useRemember('portfolio-order')
   const rows = projects.map((p) => ({
     p,
     b: p.metadata?.project.brief,
     event: historyOf(p)[0],
     pending: p.lines.filter(needs).length,
-    blocked: p.lines.filter((l) => state(l) === 'blocked').length,
+    blocked: p.lines.filter(isBlocked).length,
     agent: p.lines.filter((l) => state(l) === 'agent').length,
   }))
   const shown = rows.filter(
     ({ p, b, pending, blocked, agent }) =>
       (!filter ||
         (filter === 'attention' &&
-          (pending || blocked || agent || b?.risks?.length || p.errors.length)) ||
+          (pending ||
+            blocked ||
+            agent ||
+            b?.risks?.length ||
+            p.summary?.attention.length ||
+            p.errors.length)) ||
+        (filter === 'pinned' && p.pinned) ||
         (filter === 'available' && !p.archived && !p.offline) ||
         (filter === 'offline' && p.offline) ||
         (filter === 'archived' && p.archived)) &&
@@ -426,6 +505,7 @@ export function Portfolio({
           onChange={(e) => change(e.target.value)}
         >
           <option value="">全部项目</option>
+          <option value="pinned">已关注</option>
           <option value="attention">需关注</option>
           <option value="available">可访问</option>
           <option value="offline">失联</option>
@@ -441,6 +521,29 @@ export function Portfolio({
           <option value="priority">优先级</option>
           <option value="recent">最近动态</option>
         </select>
+        {projects.some((p) => p.archived) && filter !== 'archived' && (
+          <button
+            className="text"
+            onClick={() => {
+              change('archived')
+              find('')
+            }}
+          >
+            查看已归档
+          </button>
+        )}
+        {(filter || query || sort) && (
+          <button
+            className="text"
+            onClick={() => {
+              change('')
+              find('')
+              order('')
+            }}
+          >
+            清除项目筛选
+          </button>
+        )}
         <small>
           {shown.length} / {projects.length} 个工作副本
         </small>
@@ -453,54 +556,78 @@ export function Portfolio({
           <span>风险与待办</span>
           <span>最近动态</span>
         </div>
-        {shown.map(({ p, b, pending, blocked, agent, event }) => {
-          const unavailable = p.offline || p.archived
-          return (
-            <div className="manage-row" key={p.key}>
-              <div>
-                <button disabled={unavailable} onClick={() => open(p)}>
-                  <strong>{p.name}</strong>
-                  {!unavailable && <ArrowUpRight />}
-                </button>
-                <small>{p.archived ? '已归档' : p.offline ? '失联' : (p.branch ?? '本地')}</small>
-                <small title={p.root} className="truncate">
-                  {p.root}
-                </small>
-                {p.errors.map((e) => (
-                  <p className="amber" key={e}>
-                    {e}
-                  </p>
-                ))}
+        {Array.from(new Set(shown.map((r) => r.p.projectId)))
+          .flatMap((id) => shown.filter((r) => r.p.projectId === id))
+          .map(({ p, b, pending, blocked, agent, event }) => {
+            const unavailable = p.offline || p.archived
+            return (
+              <div className="manage-row" key={p.key}>
+                <div>
+                  <button disabled={unavailable} onClick={() => open(p)}>
+                    <strong>{p.name}</strong>
+                    {p.pinned && <span className="amber">★</span>}
+                    {!unavailable && <ArrowUpRight />}
+                  </button>
+                  {projects.filter((x) => x.projectId === p.projectId).length > 1 && (
+                    <small>
+                      同项目 · {projects.filter((x) => x.projectId === p.projectId).length} 个副本 ·{' '}
+                      {p.head?.slice(0, 7)}
+                    </small>
+                  )}
+                  <small>{p.archived ? '已归档' : p.offline ? '失联' : (p.branch ?? '本地')}</small>
+                  <small title={p.root} className="truncate">
+                    {p.root}
+                  </small>
+                  {p.errors.map((e) => (
+                    <p className="amber" key={e}>
+                      {e}
+                    </p>
+                  ))}
+                </div>
+                {unavailable ? (
+                  <div className="spacer">项目资料不可用</div>
+                ) : (
+                  <>
+                    <div>
+                      <span className="phase">{b?.phase ?? missing}</span>
+                      <small>{b?.version ?? '版本未记录'}</small>
+                    </div>
+                    <div>
+                      <small>优先级 · {b?.priority ? priority[b.priority] : missing}</small>
+                      {b?.focus ?? missing}
+                    </div>
+                    <div>
+                      <span className={pending || blocked ? 'amber' : ''}>
+                        <button disabled={!pending} onClick={() => drill(p, 'pending')}>
+                          {pending} 待我处理
+                        </button>{' '}
+                        ·{' '}
+                        <button disabled={!blocked} onClick={() => drill(p, 'blocked')}>
+                          {blocked} 阻塞与复核
+                        </button>
+                      </span>
+                      {agent > 0 && (
+                        <small>
+                          <button onClick={() => drill(p, 'agent')}>{agent} 待 Agent 处理</button>
+                        </small>
+                      )}
+                      <small>{b?.risks?.join('、') || '未记录风险'}</small>
+                    </div>
+                    <div>
+                      <small>{event ? time(event.at) + ' · ' + event.type : '暂无动态'}</small>
+                      <button onClick={() => drill(p, 'history')}>{event?.title}</button>
+                      {!!p.summary?.attention.length && (
+                        <button className="amber" onClick={() => drill(p, 'summary')}>
+                          核对 {p.summary.attention.length} 项
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                <div className="links">{actions(p)}</div>
               </div>
-              {unavailable ? (
-                <div className="spacer">项目资料不可用</div>
-              ) : (
-                <>
-                  <div>
-                    <span className="phase">{b?.phase ?? missing}</span>
-                    <small>{b?.version ?? '版本未记录'}</small>
-                  </div>
-                  <div>
-                    <small>优先级 · {b?.priority ? priority[b.priority] : missing}</small>
-                    {b?.focus ?? missing}
-                  </div>
-                  <div>
-                    <span className={pending || blocked ? 'amber' : ''}>
-                      {pending} 待我处理 · {blocked} 阻塞
-                    </span>
-                    {agent > 0 && <small>{agent} 待 Agent 处理</small>}
-                    <small>{b?.risks?.join('、') || '未记录风险'}</small>
-                  </div>
-                  <div>
-                    <small>{event ? time(event.at) + ' · ' + event.type : '暂无动态'}</small>
-                    {event?.title}
-                  </div>
-                </>
-              )}
-              <div className="links">{actions(p)}</div>
-            </div>
-          )
-        })}
+            )
+          })}
         {!shown.length && (
           <div className="empty">
             {projects.length ? '没有匹配的项目' : '先在项目目录运行 caw init，再登记项目。'}

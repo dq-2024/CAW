@@ -22,6 +22,67 @@ export function Library({
   ask: (modal: Modal) => void
 }) {
   const [expanded, expand] = useState('')
+  const [target, choose] = useState('')
+  function apply(name: string, asset?: string, version?: string) {
+    const project = space.projects.find((p) => p.key === target && !p.offline && !p.archived)
+    const active = space.projects.filter((p) => !p.offline && !p.archived)
+    const instruction =
+      name === 'explore'
+        ? '请先通过 caw idea 核对想法、未知项与证据，准备探索问题，等待我确认后再立项。'
+        : name === 'adopt'
+          ? '请先在我指定的旧工程运行 caw adopt 只读盘点，列出来源、外部依赖、在途工作、风险和迁移预览。等待确认。'
+          : project
+            ? '请在 ' +
+              JSON.stringify(project.root) +
+              ' 核对项目 ' +
+              project.projectId +
+              ' 与分支，运行 caw summary --json。使用 caw ' +
+              name +
+              ' <id> --stdin 准备工作线预览。' +
+              (asset
+                ? '先核对资产 ' +
+                  asset +
+                  ' 和 assetVersion ' +
+                  version +
+                  ' 的适用条件，不能沿用旧授权。'
+                : '') +
+              '列出范围、检查项变化、产物与独立授权要求。暂不写入。'
+            : ''
+    return (
+      <div className="links prepare-template">
+        {!['adopt', 'explore'].includes(name) && (
+          <select
+            className="filter"
+            aria-label="目标工作副本"
+            value={target}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="">选择目标工作副本</option>
+            {active.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name} · {p.branch ?? '本地'} · {p.root}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          className="text"
+          disabled={!instruction}
+          onClick={() =>
+            ask({
+              title: '准备本次使用指令',
+              detail: instruction,
+              confirm: '复制指令',
+              run: () => navigator.clipboard.writeText(instruction),
+            })
+          }
+        >
+          <Copy />
+          准备本次使用指令
+        </button>
+      </div>
+    )
+  }
   const [data, setData] = useState<LibraryData>()
   const [error, fail] = useState('')
   useEffect(() => {
@@ -165,7 +226,7 @@ export function Library({
                                 item.id +
                                 ' 读取创意，核对工作空间与版本 ' +
                                 version +
-                                '，列出关键假设和依据。只有在用户确认目标目录和公开摘要后才可立项，立项不授权实施。',
+                                '，列出关键假设、证据和风险。逐项核对未决问题，区分带入项目、仅留个人空间和已解决。只有在用户确认目标目录和公开摘要后才可立项，立项不授权实施。',
                             ),
                         })
                       }
@@ -224,6 +285,7 @@ export function Library({
                   <h2>{name[0]!.toUpperCase() + name.slice(1)} · 节点要求</h2>
                   <code>caw {'command' in t ? t.command : name}</code>
                 </div>
+                {apply(name)}
                 <div className="node-grid">
                   {t.nodes.map((n, i) => (
                     <div key={n.name} className="node">
@@ -281,6 +343,7 @@ export function Library({
                           <summary>资产原文 · JSON</summary>
                           <pre>{JSON.stringify(item, null, 2)}</pre>
                         </details>
+                        {apply('change', item.id, version)}
                         <strong>来源项目与原文</strong>
                         {!space.projects.some((p) => p.projectId === item.origin.projectId) && (
                           <p>来源未登记 · {item.origin.projectId}</p>

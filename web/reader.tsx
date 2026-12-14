@@ -22,13 +22,19 @@ export function Reader({
   back: () => void
   tick: string
 }) {
-  const [purpose, category] = useState('')
-  const [status, valid] = useState('')
-  const [scope, range] = useState('')
+  const [folded, fold] = useState(false)
+  const cacheKey = 'read-filters:' + project.key
+  const [saved] = useState(() => JSON.parse(sessionStorage.getItem(cacheKey) ?? '{}'))
+  const [purpose, category] = useState<string>(saved.purpose ?? '')
+  const [status, valid] = useState<string>(saved.status ?? '')
+  const [scope, range] = useState<string>(saved.scope ?? '')
   const [edit, setEdit] = useState<Form>()
   const [docs, setDocs] = useState<Documents>()
   const [err, setErr] = useState('')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState<string>(saved.query ?? '')
+  useEffect(() => {
+    sessionStorage.setItem(cacheKey, JSON.stringify({ purpose, status, scope, query }))
+  }, [purpose, status, scope, query, cacheKey])
   const article = useRef<HTMLDivElement>(null)
   const [anchor, setAnchor] = useState('')
   const [match, locate] = useState('')
@@ -77,7 +83,7 @@ export function Reader({
       (!scope || scopes(f).includes(scope)) &&
       (f.path + ' ' + f.body).toLowerCase().includes(q),
   )
-  const selected = path ? results.find((f) => f.path === path) : results[0]
+  const selected = path ? files.find((f) => f.path === path) : results[0]
   const full = selected?.path ?? path
   const key = 'read:' + project.key + ':' + full
   const options = (items: string[], current: string) =>
@@ -112,7 +118,10 @@ export function Reader({
     onPath(name)
   }
   return (
-    <div className="reader">
+    <div className={'reader ' + (folded ? 'compact-reader' : '')}>
+      <button className="toggle-reader text" onClick={() => fold(!folded)}>
+        {folded ? '展开目录与筛选' : '收起目录与筛选'}
+      </button>
       <div className="docnav">
         <button className="back" onClick={back}>
           <ArrowLeft />
@@ -188,7 +197,10 @@ export function Reader({
             title={f.path}
             key={f.path}
             className={'doclink ' + (full === f.path ? 'chosen' : '')}
-            onClick={() => go(f.path, '', q)}
+            onClick={() => {
+              go(f.path, '', q)
+              if (window.innerWidth <= 740) fold(true)
+            }}
           >
             <FileText />
             <span>
@@ -233,6 +245,9 @@ export function Reader({
           />
         )}
         <div className="docmeta">
+          {selected && !results.includes(selected) && (
+            <div className="amber">当前原文在筛选范围外</div>
+          )}
           {selected && (
             <>
               {[
@@ -241,6 +256,13 @@ export function Reader({
                 selected.classification,
                 ...scopes(selected),
               ].join(' · ')}
+              {project.lines
+                .filter((l) => l.gates?.basis.some((x) => x.path === selected.path))
+                .map((l) => (
+                  <div key={l.work.id}>
+                    审批依据 · {l.work.goal} · {l.work.id}
+                  </div>
+                ))}
             </>
           )}
         </div>
