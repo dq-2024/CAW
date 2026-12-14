@@ -37,16 +37,64 @@ export const relativeFile = text.refine(
     name.split('/').every((part) => !['', '.', '..', '.git', '.caw'].includes(part.toLowerCase())),
   '需要项目内的相对文件路径，排除 .git 和 .caw',
 )
-const digest = z.string().regex(/^[a-f0-9]{64}$/)
+export const digest = z.string().regex(/^[a-f0-9]{64}$/)
 const tracked = z.strictObject({ path: relativeFile, digest: digest.nullable() })
 const report = z.strictObject({ agent: text, at: z.iso.datetime() })
 const decision = z.strictObject({ summary: text, ref: relativeFile.optional() })
 const evidenceInput = z.strictObject({
+  check: id.optional(),
   summary: text,
   result: z.enum(['passed', 'failed', 'unverified']),
   inputs: z.array(relativeFile).min(1),
 })
-const evidence = evidenceInput.extend({ inputs: z.array(tracked).min(1), source: report })
+const evidence = evidenceInput
+  .extend({ inputs: z.array(tracked).min(1), source: report })
+  .extend({ scopeDigest: digest.optional() })
+export const approvalKind = z.enum(['plan', 'implement', 'accept'])
+export const template = z.strictObject({
+  name: id,
+  version: z.int().positive(),
+  plan: relativeFile,
+  artifact: relativeFile,
+  checks: z
+    .array(id)
+    .min(1)
+    .refine((a) => new Set(a).size === a.length),
+  delivery: z.enum(['local', 'simulation']),
+})
+const workflow = z.strictObject({
+  snapshot: template,
+  stage: z.enum(['plan', 'implement', 'verify', 'accept', 'release', 'done']),
+  history: z.array(
+    z.strictObject({
+      kind: approvalKind,
+      outcome: z.enum(['approve', 'reject', 'revoke']),
+      reason: text,
+      source: text,
+      at: z.iso.datetime(),
+      expires: z.iso.datetime().optional(),
+      binding: digest,
+      revision: z.int().positive(),
+    }),
+  ),
+  request: z
+    .strictObject({
+      requestId: z.uuid(),
+      artifact: digest,
+      binding: digest,
+      expires: z.iso.datetime(),
+    })
+    .optional(),
+  receipt: z
+    .strictObject({
+      requestId: z.uuid(),
+      artifact: digest,
+      at: z.iso.datetime(),
+      registration: digest,
+    })
+    .optional(),
+})
+export type Workflow = z.infer<typeof workflow>
 const baseline = z.strictObject({
   head: z.string().nullable(),
   inputs: z.array(tracked),
@@ -76,8 +124,9 @@ export const workSchema = z.strictObject({
   goal: text,
   next: text,
   priority,
+  workflow: workflow.optional(),
   revision: z.int().positive(),
-  status: z.enum(['ready', 'active', 'pauseRequested', 'paused']),
+  status: z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed']),
   scope: z.discriminatedUnion('mode', [
     z.strictObject({ mode: z.literal('discuss'), authorization: text.optional() }),
     z.strictObject({ mode: z.literal('implement'), authorization: text }),
@@ -93,7 +142,7 @@ export type Project = z.infer<typeof projectSchema>
 export type Baseline = Work['baseline']
 export type Tracked = Baseline['inputs'][number]
 
-const expected = z.string().regex(/^[1-9][0-9]*:[a-f0-9]{64}$/)
+export const expected = z.string().regex(/^[1-9][0-9]*:[a-f0-9]{64}$/)
 export const updateSchema = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('checkpoint'),

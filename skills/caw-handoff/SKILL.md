@@ -17,3 +17,9 @@ description: 在包含 .caw/project.json 的项目中，按指定工作线恢复
 ```
 
 遇到版本冲突时重新读取并比较，不能直接替换 token 重试。遇到拒绝时提供待保存的摘要，标记未保存。不要手改工作线 JSON 绕过校验。
+
+## 已配置工作流时
+
+从 context 读取 gates.stage、gates.issues 和 gates.canImplement。只有当前状态和授权都允许，且 canImplement 为 true 时，才推进本地实施。completed 表示已经结束。不要用普通进展代替用户决定。
+
+记录用户明确批准的动作时，核对本次审阅的 gates.bindings 对应值、版本和范围。内容变化后先展示差异。验证报告使用模板中的 check 名称并包含实际产物路径。模拟发布只可提出申请，批准和撤销由隔离端独立处理，禁止用项目记录或自建密钥冒充执行端的批准。

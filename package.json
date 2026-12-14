@@ -18,7 +18,8 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "caw": "node dist/cli.js",
-    "test": "pnpm build && vitest run"
+    "test": "pnpm build && vitest run",
+    "test:isolation": "pnpm build && node test/isolation.mjs"
   },
   "dependencies": {
     "zod": "^4.1.12"

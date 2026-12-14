@@ -1,6 +1,7 @@
 import { CawError, createSchema, id, parse, updateSchema, type Work } from './model.js'
 import { inspect, snapshot, track } from './changes.js'
 import { Store } from './store.js'
+import { gates, scopeDigest } from './workflow.js'
 
 function refs(items: { ref?: string }[]) {
   return items.flatMap((d) => (d.ref ? [d.ref] : []))
@@ -61,7 +62,13 @@ export function context(store: Store, query?: string) {
     ' 运行 caw context ' +
     work.id +
     ' --json，核对项目、授权、状态和输入变化后再继续。'
-  return { project: store.project, ...record, review, handoff }
+  return {
+    project: store.project,
+    ...record,
+    review,
+    handoff,
+    gates: work.workflow ? gates(store.root, work) : undefined,
+  }
 }
 
 function transition(work: Work, target: Work['status'], allowed: Work['status'][]) {
@@ -75,6 +82,7 @@ export function update(store: Store, key: string, data: unknown) {
   return store.save(key, change.expected, (original) => {
     if (!original) throw new CawError('NOT_FOUND', '工作线不存在')
     const work = structuredClone(original)
+    if (work.workflow?.stage === 'done') throw new CawError('FINISHED', '流程已结束')
     switch (change.action) {
       case 'priority':
         work.priority = change.priority
@@ -103,7 +111,12 @@ export function update(store: Store, key: string, data: unknown) {
           const inputs = track(store.root, item.inputs)
           if (item.result === 'passed' && inputs.some((i) => i.digest === null))
             throw new CawError('MISSING_INPUT', '不能对缺失的输入记录验证通过')
-          work.evidence.push({ ...item, inputs, source })
+          work.evidence.push({
+            ...item,
+            inputs,
+            source,
+            scopeDigest: work.workflow ? scopeDigest(store.root, work) : undefined,
+          })
         }
         work.baseline = snapshot(store.root, [
           ...work.baseline.inputs.map((i) => i.path),

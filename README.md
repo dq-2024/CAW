@@ -57,4 +57,33 @@ node dist/cli.js --root "$demo" context sync
 
 使用 [交接 Skill](skills/caw-handoff/SKILL.md) 或显式指引。可将该目录放在测试项目的 `.agents/skills/caw-handoff/`。使用本地构建时，告知 Agent 真实的 CLI 路径。项目资料在 `.caw/project.json` 和 `.caw/work/`，换副本前需同步这些文件及关联资料。当前不自动提交、推送、启动其他 Agent 或执行发布。
 
+## M2 阶段检查
+
+已有工作线可以继续使用 M1 命令。需要阶段检查时，用 `configure export --stdin` 为该线保存一次模板快照。以文件为依据，方案和产物均使用项目相对路径。下例保留一个检查项。
+
+```json
+{
+  "expected": "<当前 token>",
+  "template": {
+    "name": "export-fix",
+    "version": 1,
+    "plan": "plan.md",
+    "artifact": "export.txt",
+    "checks": ["regression", "manual"],
+    "delivery": "local"
+  },
+  "checks": ["regression"]
+}
+```
+
+1. 用 `context export --json` 查看 `gates.stage`、`gates.issues` 和 `gates.canImplement`。方案确认、实施授权和成果验收分别对应 `plan`、`implement`、`accept`。每次批准需提交该动作当时的 `gates.bindings` 摘要。以下为 `decision export --stdin` 的输入示例。
+
+   ```json
+   {"expected":"<当前 token>","kind":"plan","outcome":"approve","source":"用户确认","reason":"范围仅含导出修复","binding":"<gates.bindings.plan>"}
+   ```
+
+2. 决定可以是 `approve`、`reject` 或 `revoke`，可附 UTC 时间 `expires`。用 `advance export --expected <最新 token>` 逐步推进。方案变化后，撤销被替代的决定以回到该阶段，再核对并记录新决定。已有决定留在 `work.workflow.history`。
+3. 在 `verify` 阶段，通过普通 checkpoint 的 evidence 数组提交具名结果，例如 `{"check":"regression","summary":"空值回归","result":"passed","inputs":["export.txt","test.ts"]}`。每项检查采用最新报告，必须覆盖产物。输入变动后重新验证。验收通过后，本地交付进入 done。
+4. 隔离样本可选 `delivery: "simulation"`。仅可在 release 阶段生成申请并用受信回执完成，详情见 [M2 验证与复现](docs/m2-verification.md)。日常使用和 `pnpm test` 无需 Docker。
+
 [M1 验证记录](docs/m1-verification.md) · [实施计划](docs/implementation-plan.md) · [架构](docs/architecture.md) · [需求](docs/prd.md)

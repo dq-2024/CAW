@@ -5,6 +5,8 @@ import { parseArgs } from 'node:util'
 import { CawError, json } from './model.js'
 import { init, Store } from './store.js'
 import { create, context, update } from './core.js'
+import { workflowUpdate } from './workflow.js'
+import { attachReceipt, envelope } from './release.js'
 
 const help = `caw · 本地工作线交接
 
@@ -14,6 +16,10 @@ const help = `caw · 本地工作线交接
   list
   context [id 或关键词]
   checkpoint <id> --stdin
+  configure|decision <id> --stdin
+  advance|request-release <id> --expected <token>
+  release-envelope <id>  （仅测试产物，含文件内容）
+  attach-receipt <id> --expected <token> --stdin
   pause|ack-pause|resume <id> --expected <token>
   priority <id> low|normal|high --expected <token>
 
@@ -54,13 +60,21 @@ function run() {
     const ctx = context(store, key)
     if (o.json) return ctx
     const { project, work: w, review: r } = ctx
-    const scope = w.scope.mode === 'discuss' ? '仅讨论和管理文档' : '仅授权范围内的本地实施'
+    const scope =
+      w.status === 'completed'
+        ? '工作线已结束'
+        : w.scope.mode === 'discuss' || ctx.gates?.canImplement === false
+          ? '仅讨论和管理文档'
+          : '仅授权范围内的本地实施'
     return [
       project.name + ' / ' + w.id + ' · ' + w.status + ' · ' + w.priority,
       '目标  ' + w.goal,
       '范围  ' + scope + '，未授权发布',
       '依据  ' + (w.scope.authorization ?? '默认讨论'),
       '进展  ' + (w.progress || '暂无报告'),
+      ...(ctx.gates
+        ? ['阶段  ' + ctx.gates.stage, '阻塞  ' + (ctx.gates.issues.join('、') || '无')]
+        : []),
       '下一步  ' + w.next,
       ...w.decisions.map((d) => '决定  ' + d.summary + (d.ref ? ' · ' + d.ref : '')),
       'Git  ' +
@@ -81,6 +95,20 @@ function run() {
   }
   if (!key) throw new CawError('USAGE', '需要命令和工作线 ID，请查看 --help')
   switch (cmd) {
+    case 'release-envelope':
+      return envelope(store, key)
+    case 'attach-receipt': {
+      const pub = process.env.CAW_TEST_PUBLIC_KEY
+      if (!o.stdin || !pub)
+        throw new CawError('USAGE', '需要 --stdin 和预先信任的 CAW_TEST_PUBLIC_KEY 公钥文件')
+      return attachReceipt(
+        store,
+        key,
+        o.expected,
+        json(readFileSync(0, 'utf8'), 'stdin'),
+        readFileSync(pub, 'utf8'),
+      )
+    }
     case 'create':
       return create(
         store,
@@ -94,13 +122,19 @@ function run() {
         },
         o.agent ?? 'user',
       )
+    case 'configure':
+    case 'decision':
     case 'checkpoint': {
-      if (!o.stdin) throw new CawError('USAGE', 'checkpoint 需要 --stdin')
+      if (!o.stdin) throw new CawError('USAGE', cmd + ' 需要 --stdin')
       const body = json(readFileSync(0, 'utf8'), 'stdin')
       if (!body || typeof body !== 'object' || Array.isArray(body) || 'action' in body)
         throw new CawError('INVALID_DATA', '需要不含 action 的进展对象')
-      return update(store, key, { ...body, action: 'checkpoint' })
+      const apply = cmd === 'checkpoint' ? update : workflowUpdate
+      return apply(store, key, { ...body, action: cmd })
     }
+    case 'advance':
+    case 'request-release':
+      return workflowUpdate(store, key, { action: cmd, expected: o.expected })
     case 'priority':
       return update(store, key, { action: cmd, expected: o.expected, priority: arg })
     case 'ack-pause':

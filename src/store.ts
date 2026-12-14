@@ -47,7 +47,7 @@ function record(raw: string, file: string) {
 
 // Cooperating writers share this lock. External changes trigger a second
 // comparison immediately before the rename.
-function commit<T>(file: string, update: (raw?: string) => T) {
+export function commit<T>(file: string, update: (raw?: string) => T) {
   const lock = file + '.lock'
   const tmp = file + '.' + randomUUID() + '.tmp'
   try {
