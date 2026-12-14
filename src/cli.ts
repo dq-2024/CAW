@@ -12,6 +12,13 @@ const help = `caw · 本地工作线交接
 
   init [项目名称]
   ui [--workspace <个人目录>] [--port <端口>] [--demo]
+  templates
+  idea [id] [--stdin]     Explore · 记录、暂缓、放弃、重启或立项
+  build|change <id> --stdin  预览模板并按确认摘要生成工作线
+  adopt [--stdin]         只读盘点，或预览并按确认摘要接管
+  adoption --stdin        验证接管成果或恢复到接管前
+  asset [id] [--stdin]    预览、确认和读取个人资产
+  guides [--stdin]        预览安装或卸载共享指引和 Skill
   create <id> --goal <目标> --next <下一步> [--input <文件> ...]
          [--mode discuss|implement] [--authorization <授权依据>]
   list
@@ -64,6 +71,32 @@ async function run() {
     return
   }
   if (cmd === 'init') return init(root, key ?? basename(root))
+  if (cmd === 'guides') {
+    if (key) throw new CawError('USAGE', 'guides 使用 --stdin')
+    return (await import('./guides.js')).guides(
+      root,
+      o.stdin ? json(readFileSync(0, 'utf8'), 'stdin') : { action: 'install' },
+    )
+  }
+  if (['templates', 'idea', 'build', 'change', 'adopt', 'adoption', 'asset'].includes(cmd)) {
+    if (arg || (['templates', 'adopt', 'adoption'].includes(cmd) && key))
+      throw new CawError('USAGE', '多余参数')
+    const { catalog, collect, explore, homeOf, startWork, templates } =
+      await import('./lifecycle.js')
+    const home = homeOf(o.workspace)
+    if (cmd === 'templates') return templates
+    if (!o.stdin && (cmd === 'idea' || cmd === 'asset'))
+      return catalog(home, cmd === 'idea' ? 'ideas' : 'library', key)
+    if (cmd === 'adopt' && !o.stdin) return (await import('./adopt.js')).adopt(root)
+    if (!o.stdin) throw new CawError('USAGE', cmd + ' 需要 --stdin')
+    const body = json(readFileSync(0, 'utf8'), 'stdin')
+    if (cmd === 'adopt') return (await import('./adopt.js')).adopt(root, body)
+    if (cmd === 'adoption') return (await import('./adopt.js')).adoptionUpdate(root, body)
+    if (!key) throw new CawError('USAGE', '需要 ID')
+    if (cmd === 'idea') return explore(home, root, key, body)
+    if (cmd === 'asset') return collect(home, root, key, body)
+    if (cmd === 'build' || cmd === 'change') return startWork(home, root, key, cmd, body)
+  }
   const store = new Store(root)
   if (cmd === 'list') return store.list()
   if (cmd === 'context') {
@@ -73,12 +106,27 @@ async function run() {
     const scope =
       w.status === 'completed'
         ? '工作线已结束'
-        : w.scope.mode === 'discuss' || ctx.gates?.canImplement === false
-          ? '仅讨论和管理文档'
-          : '仅授权范围内的本地实施'
+        : w.status === 'paused' || w.status === 'pauseRequested'
+          ? '暂停期间不可实施'
+          : w.scope.mode === 'discuss' || ctx.gates?.canImplement === false
+            ? '仅讨论和管理文档'
+            : '仅授权范围内的本地实施'
     return [
       project.name + ' / ' + w.id + ' · ' + w.status + ' · ' + w.priority,
       '目标  ' + w.goal,
+      ...(ctx.project.origin
+        ? [
+            '立项  ' + ctx.project.origin.summary,
+            ...ctx.project.origin.unknowns.map((i) => '未决  ' + i),
+          ]
+        : []),
+      ...(ctx.project.adoption
+        ? ['接管  ' + ctx.project.adoption.state + ' · ' + ctx.project.adoption.source]
+        : []),
+      ...(w.source ? ['来源  ' + w.source] : []),
+      ...(w.reuse
+        ? ['复用  ' + w.reuse.principle, 'Skill  ' + w.reuse.skill + ' · ' + ctx.skill]
+        : []),
       '范围  ' + scope + '，未授权发布',
       '依据  ' + (w.scope.authorization ?? '默认讨论'),
       '进展  ' + (w.progress || '暂无报告'),

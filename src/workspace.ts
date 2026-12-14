@@ -65,6 +65,8 @@ export function lineData(store: Store, key: string, git: ReturnType<typeof repos
 }
 type Line = ReturnType<typeof lineData>
 export type Card = Entry & {
+  origin?: Store['project']['origin']
+  adoption?: Store['project']['adoption']
   lines: Line[]
   branch: string | null
   head: string | null
@@ -87,6 +89,8 @@ function card(p: Entry): Card {
   try {
     const store = connected(p)
     result.name = store.project.name
+    result.origin = store.project.origin
+    result.adoption = store.project.adoption
     const git = repository(store.root)
     result.branch = git.branch
     result.head = git.head
@@ -118,6 +122,7 @@ function documents(store: Store) {
     }
   }
   walk('')
+  for (const ref of store.project.adoption?.refs ?? []) if (/\.md$/i.test(ref)) names.add(ref)
   for (const key of store.keys()) {
     try {
       const { work } = store.get(key)
@@ -142,7 +147,7 @@ function documents(store: Store) {
 }
 
 export class Workspace {
-  private readonly directory: string
+  readonly directory: string
   private readonly cache = new Map<string, { stamp: string; body: string }>()
   constructor(directory: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 })

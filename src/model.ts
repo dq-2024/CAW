@@ -38,6 +38,22 @@ export const relativeFile = text.refine(
   '需要项目内的相对文件路径，排除 .git 和 .caw',
 )
 export const digest = z.string().regex(/^[a-f0-9]{64}$/)
+export const reusable = z.strictObject({
+  principle: text
+    .max(400)
+    .refine(
+      (s) =>
+        !/[\/\\]|[\r\n]|-----BEGIN|(?:token|password|secret|api[_-]?key)\s*[:=]|sk-[\w-]{12,}/i.test(
+          s,
+        ),
+      '请移除路径、密钥或多行样本',
+    ),
+  skill: id,
+  checks: z
+    .array(id)
+    .min(1)
+    .refine((a) => new Set(a).size === a.length),
+})
 const tracked = z.strictObject({ path: relativeFile, digest: digest.nullable() })
 const report = z.strictObject({ agent: text, at: z.iso.datetime() })
 const decision = z.strictObject({ summary: text, ref: relativeFile.optional() })
@@ -104,6 +120,28 @@ export const projectSchema = z.strictObject({
   schemaVersion: z.literal(1),
   id: z.uuid(),
   name: text,
+  origin: z
+    .strictObject({ idea: id, summary: text, unknowns: z.array(text), reason: text, source: text })
+    .optional(),
+  adoption: z
+    .strictObject({
+      source: text,
+      refs: z.array(relativeFile),
+      gaps: z.array(text),
+      migration: digest,
+      state: z.enum(['partial', 'verified']),
+      resolution: text.optional(),
+      verification: z
+        .strictObject({
+          line: id,
+          revision: z.int(),
+          evidence: text,
+          at: z.iso.datetime(),
+          resolved: text.optional(),
+        })
+        .optional(),
+    })
+    .optional(),
 })
 export const createSchema = z
   .strictObject({
@@ -125,6 +163,8 @@ export const workSchema = z.strictObject({
   next: text,
   priority,
   workflow: workflow.optional(),
+  reuse: reusable.extend({ asset: id, version: digest }).optional(),
+  source: text.optional(),
   revision: z.int().positive(),
   status: z.enum(['ready', 'active', 'pauseRequested', 'paused', 'completed']),
   scope: z.discriminatedUnion('mode', [

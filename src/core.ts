@@ -2,6 +2,9 @@ import { CawError, createSchema, id, parse, updateSchema, type Work } from './mo
 import { inspect, snapshot, track } from './changes.js'
 import { Store } from './store.js'
 import { gates, scopeDigest } from './workflow.js'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
 
 function refs(items: { ref?: string }[]) {
   return items.flatMap((d) => (d.ref ? [d.ref] : []))
@@ -19,10 +22,16 @@ function recordDecisions(
   }))
 }
 
-export function create(store: Store, data: unknown, agent: string) {
+export function create(
+  store: Store,
+  data: unknown,
+  agent: string,
+  setup: Pick<Work, 'workflow' | 'reuse' | 'source'> = {},
+) {
   const d = parse(createSchema, data)
   const source = { agent, at: new Date().toISOString() }
   return store.save(d.id, null, () => ({
+    ...setup,
     schemaVersion: 1,
     projectId: store.project.id,
     id: d.id,
@@ -67,6 +76,13 @@ export function context(store: Store, query?: string) {
     ...record,
     review,
     handoff,
+    skill: work.reuse
+      ? [store.root, homedir()].some((base) =>
+          existsSync(join(base, '.agents', 'skills', work.reuse!.skill, 'SKILL.md')),
+        )
+        ? '已发现，加载前请核对'
+        : '未发现，请核对宿主配置或采用显式指引'
+      : undefined,
     gates: work.workflow ? gates(store.root, work) : undefined,
   }
 }

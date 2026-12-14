@@ -36,6 +36,13 @@ function git(...args: string[]) {
 const line = ['create', 'sync', '--goal', '讨论云同步', '--next', '确认冲突策略']
 const checkpoint = ['checkpoint', 'sync', '--stdin']
 const ctx = ['context', 'sync']
+it('does not display an implementation grant while a work line is paused', () => {
+  const { token } = run([...line, '--mode', 'implement', '--authorization', '仅本地测试'])
+  run(['pause', 'sync', '--expected', token])
+  const result = execFileSync(process.execPath, [cli, ...ctx], { cwd: root, encoding: 'utf8' })
+  expect(result).toContain('暂停期间不可实施')
+  expect(result).not.toContain('仅授权范围内的本地实施')
+})
 function report(expected: string) {
   return { expected, agent: 'test-session', progress: '已讨论', next: '确认方案' }
 }

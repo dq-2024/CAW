@@ -12,7 +12,16 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { CawError, id, json, parse, projectSchema, workSchema, type Work } from './model.js'
+import {
+  CawError,
+  id,
+  json,
+  parse,
+  projectSchema,
+  workSchema,
+  type Work,
+  type Project,
+} from './model.js'
 
 export const sha = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 
@@ -75,9 +84,9 @@ export function commit<T>(file: string, update: (raw?: string) => T) {
   }
 }
 
-export function init(directory: string, name: string) {
+export function init(directory: string, name: string, origin?: Project['origin']) {
   const root = realpathSync(directory)
-  const project = parse(projectSchema, { schemaVersion: 1, id: randomUUID(), name })
+  const project = parse(projectSchema, { schemaVersion: 1, id: randomUUID(), name, origin })
   const dir = local(root, '.caw/work')
   mkdirSync(dir, { recursive: true })
   return commit(local(root, '.caw/project.json'), (existing) => {
