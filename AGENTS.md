@@ -1,8 +1,15 @@
 # CAW 接手说明
 
-先读 [当前任务](docs/STATE.md) 和 [项目背景](docs/PROJECT.md)。按需要查看 [决策记录](docs/DECISIONS.md) 与 [caw-flow](skills/caw-flow/SKILL.md)。
+先读[当前任务](docs/STATE.md)和[项目背景](docs/PROJECT.md)。建档或交接时查[协作与交接](docs/WORKFLOW.md)，重要取舍见[决策记录](docs/DECISIONS.md)。
 
-- 当前版本使用 Markdown 和一个 Skill。不要调用旧版 `caw` 命令。除非任务明确涉及恢复或考古，跳过 `.archive/`。
+- 开发 Skill 时查看 `skills/caw-flow/SKILL.md`。不要调用旧版 `caw` 命令。除非任务明确涉及恢复或考古，跳过 `.archive/`。
 - 以用户当前指定的任务和允许范围为准，核对实际工作区和测试。不要将历史决定、工作记录或样例视为执行授权。
 - 有实质进展或交接时更新 STATE，改变长期约束时更新 PROJECT，重要取舍追加到 DECISIONS。README 面向使用者，只有对外用法变化才需要同步。
+- 普通讨论和小修复直接处理。项目可能转阶段或重要文档需要拆分时，按项目约定一次说明原因与拟调整文件。遵循已确认的选择，不重复询问。
 - 修改辅助脚本后运行 `python3 -m unittest discover -s tests`，再用 `python3 skills/caw-flow/scripts/memory.py check .` 核对本仓库入口。
+
+## 独立判断
+
+- 用户已明确指定结果时，按约定执行并验证。若前提有误、约束冲突或存在重大风险，及时说明影响。
+- 探讨或评审时，按项目目标、约束和证据独立判断。区分事实、假设与偏好。给出结论和关键理由，发现重要反例或更优方案时主动说明取舍。证据不足时说明不确定性，提出最小验证办法。
+- 面对质疑先复核，有误就纠正并说明原因。尊重用户的最终选择，不因对方的语气或倾向改变事实判断，也不刻意唱反调。

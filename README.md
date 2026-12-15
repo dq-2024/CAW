@@ -2,6 +2,10 @@
 
 CAW 帮你把项目目标、关键决定和手上做到一半的工作留在仓库里。今天用 Codex 讨论一个需求，下周换 OpenCode，可以从上次没决定的问题继续。
 
+**接入后，换会话只需打开同一项目。** 新 Agent 可以按仓库里的 Markdown 核对现场、继续工作并写回进度。即使没有安装 Skill，也可以告诉它「从 AGENTS.md 进入，接着做离线记录」。
+
+## 第一次使用
+
 **先试一次**　把 [caw-flow](skills/caw-flow/SKILL.md) 的路径发给能读取本仓库的 Agent，告诉它目标项目在哪。
 
 **需要重复使用时**　取源码中的 `skills/caw-flow` 文件夹或解压 Skill 包，选择一个位置放入整个 `caw-flow` 目录，再新开会话。已有同名目录时先核对内容。
@@ -38,10 +42,31 @@ CAW 帮你把项目目标、关键决定和手上做到一半的工作留在仓�
 | --- | --- |
 | 项目要解决什么问题，当前有哪些要求与里程碑 | [项目背景](docs/PROJECT.md) |
 | 上次停在哪里，还有什么没验证 | [当前状态](docs/STATE.md) |
+| 如何接手、建档、验证和交接 | [协作与交接](docs/WORKFLOW.md) |
 | 当时为什么这么选，什么情况下值得重谈 | [决策记录](docs/DECISIONS.md) |
-| 一项变更涉及哪些工作、怎么验收 | 需要单独跟进时的 [变更模板](skills/caw-flow/templates/CHANGE.md) |
+| 一项变更涉及哪些工作、怎么验收 | 需要单独跟进时的[变更模板](.caw/templates/CHANGE.md) |
 
-这里的链接指向 CAW 自身的实际记录。你的项目只需维护必要内容。简单修复可以直接完成和验证，只有需要独立暂停、交接或追溯的任务才单独建档。
+这些链接指向 CAW 自身的记录和模板。空项目初始化后有五份入口与核心文档，外加一个隐藏的模板库。
+
+```text
+项目根目录/
+├── AGENTS.md
+├── CLAUDE.md                # 引用 AGENTS.md
+├── docs/
+│   ├── PROJECT.md
+│   ├── STATE.md
+│   └── WORKFLOW.md
+└── .caw/
+    └── templates/           # 22 份 Markdown 模板，随项目保存
+```
+
+README 留给项目读者和使用者。请将 `.caw/templates/` 和项目记录一同纳入版本控制，尤其留意旧项目中可能忽略 `.caw/` 的规则。
+
+## 项目变大时
+
+小修复直接做和验证。需要跨会话跟进的工作先用一页变更记录。等到需求稳定、开始系统设计或准备交付时，Agent 会根据项目指引说明阶段判断、建议建立的文件、沿用哪些原文，再请你一起确认。你可以只接受一部分，也可以说「等有第二个版本再拆路线图」，让它把这个条件留给下个会话。
+
+这套提醒依靠 Agent 读取并遵循项目指引，没有后台进程。项目内的 [WORKFLOW 建档表](docs/WORKFLOW.md#按需建档)列出各类文件的路径、创建条件、记录内容、上级入口和对应模板。即使换到没有 Skill 的环境，Agent 也能从项目模板库取用所需文件，填写内容并补上链接。你可以按项目需要修改模板，重复接入只补缺失文件。
 
 ## 可选的本地助手
 
@@ -52,13 +77,20 @@ python3 skills/caw-flow/scripts/memory.py context .
 python3 skills/caw-flow/scripts/memory.py check .
 ```
 
-目标目录换成自己的项目即可。以下命令默认仅预览。
+目标目录换成自己的项目即可。以下是几种独立操作，默认仅预览。
 
 ```sh
 python3 skills/caw-flow/scripts/memory.py init "/新项目目录" --goal "离线记录路线"
 python3 skills/caw-flow/scripts/memory.py adopt "/已有项目目录"
+python3 skills/caw-flow/scripts/memory.py adopt "/已有项目目录" --merge
+python3 skills/caw-flow/scripts/memory.py expand "/已接入目录" spec:offline change:offline
 ```
 
-核对后在相同命令末尾加 `--apply`，只补缺少的文件。已有文档需由你或 Agent 依据原文确认用途。脚本不会替你解决需求冲突、改写 README 或授权实施。想单独查看一项工作，可用 `context "/项目目录" --change offline` 读取 `docs/changes/offline.md`。
+确认预览后，在选定的命令末尾加 `--apply`。
+
+- `init` 和 `adopt` 只补缺少的文件。旧项目的候选资料可从 PROJECT 找到，清单较长或已有 PROJECT 时会另存到 `docs/SOURCES.md`。需要逐项核实现行要求和历史记录。
+- **升级已接入项目**时先看 `adopt --merge` 的预览。它会列出拟补充的入口、WORKFLOW 和链接。旧版 PROJECT 中的协作约定会保留，先核对项目特有规则，再让 Agent 合并到 WORKFLOW 并清理重复正文。脚本不改写 README。
+- `expand` 优先使用项目模板，只为指定主题建立草稿、必要的上级页面和导航。请让 Agent 据实填写。更多选项见[按需建档](skills/caw-flow/references/documents.md#按需建档)。
+- `context "/项目目录" --change offline` 可额外展开指定任务。`check` 核对模板是否齐全、入口与常用 Markdown 相对链接。执行成功后仍要核实资料是否有效、测试是否适用，以及本次允许做什么。
 
 换机器或工作副本前，请把需要的记录和相关改动一起带过去。未写回的聊天内容和未同步的本地文件不会自动出现在新会话。
