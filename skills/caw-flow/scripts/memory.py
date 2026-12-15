@@ -509,12 +509,16 @@ def context(root, change):
         print(result.stdout.strip() if result.returncode == 0 else "无法读取 Git " + args[0])
 
 
-def main():
-    parser = argparse.ArgumentParser(description="CAW 项目记忆助手")
-    modes = parser.add_subparsers(dest="action", required=True)
-    for action in ("init", "adopt", "expand", "context", "check"):
-        sub = modes.add_parser(action)
-        sub.add_argument("root", type=Path, help="已有项目根目录")
+def project_commands(modes):
+    for action, summary in (("init", "初始化项目"), ("adopt", "盘点并接入旧项目"),
+                            ("expand", "按需建立文档"), ("context", "查看交接和 Git 现场"),
+                            ("check", "检查项目入口、模板与链接")):
+        sub = modes.add_parser(action, help=summary)
+        if action == "expand":
+            sub.add_argument("root", type=Path, help="已有项目根目录")
+        else:
+            sub.add_argument("root", type=Path, nargs="?", default=Path("."),
+                             help="项目根目录，省略时使用当前目录")
         if action in {"init", "adopt", "expand"}:
             sub.add_argument("--apply", action="store_true", help="执行预览中的创建或追加")
         if action in {"init", "adopt"}:
@@ -526,8 +530,11 @@ def main():
             sub.add_argument("--merge", action="store_true", help="预览或追加缺失的导航及协作约定")
         if action == "context":
             sub.add_argument("--change", help="指定要继续的变更")
-    parser.set_defaults(merge=False)
-    args = parser.parse_args()
+        if action == "init":
+            sub.set_defaults(merge=False)
+
+
+def project_action(args):
     root = args.root.resolve(strict=True)
     if not root.is_dir() or root in (Path(root.anchor), Path.home().resolve()):
         raise ValueError("请指定独立项目目录。")
@@ -543,7 +550,9 @@ def main():
 
 if __name__ == "__main__":
     try:
-        main()
+        parser = argparse.ArgumentParser(description="CAW 项目记忆助手")
+        project_commands(parser.add_subparsers(dest="action", required=True))
+        project_action(parser.parse_args())
     except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(error, file=sys.stderr)
         sys.exit(1)

@@ -38,10 +38,10 @@
 
 ## 按需建档
 
-例如，用户确认离线功能的验收条件，愿意为它保留独立变更记录。先查有没有现成规格或任务。已有原文就补链接。需要新文件时，可直接用上表的模板读写 Markdown，或从 Skill 目录预览下列操作。
+例如，用户确认离线功能的验收条件，愿意为它保留独立变更记录。先查有没有现成规格或任务。已有原文就补链接。需要新文件时，可直接用上表的模板读写 Markdown，或安装命令后预览下列操作。
 
 ```sh
-python3 scripts/memory.py expand "/项目目录" spec:offline change:offline
+caw-flow expand "/项目目录" spec:offline change:offline
 ```
 
 首次会列出 `docs/specs/overview.md`、`docs/specs/offline.md`、`docs/changes/offline.md` 和需要追加的导航。确认后在命令末尾加 `--apply`。若只同意建变更页，去掉 `spec:offline`。填写已确认的内容、来源与验收场景，替换「待整理」，最后从入口复查。阶段和授权始终由人和 Agent 核实。

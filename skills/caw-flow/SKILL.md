@@ -1,6 +1,6 @@
 ---
 name: caw-flow
-description: 用项目内的 Markdown 建立和维护跨会话、跨 Agent 的项目记忆。适合初始化、接入旧工程、接续任务、确认范围与里程碑、评审重要取舍、管理变更、核对资料或交接。普通问答和局部修改无需运行完整流程。
+description: 用项目内的 Markdown 建立和维护跨会话、跨 Agent 的项目记忆。可用 caw-flow CLI 检查环境、初始化、接入旧工程、接续任务、确认范围与里程碑、评审重要取舍、管理变更、核对资料或交接。普通问答和局部修改无需运行完整流程。
 ---
 
 # CAW 项目协作
@@ -28,11 +28,19 @@ description: 用项目内的 Markdown 建立和维护跨会话、跨 Agent 的�
 - 若请求实质改变项目阶段或需要独立资料，先查看 STATE 中的阶段和已暂缓事项，再查[创建条件、模板及维护规则](references/documents.md)中相关行。说明阶段判断与拟变更路径，合并询问一次。用户已明确决定的部分直接执行。条件未变不重问，未确认部分不阻断其他已授权工作。
 - 新建或调整文档时仅取所需模板的副本，在目标位置填写、删除提示并核对相对链接。缺模板时可以参考本 Skill 中的同名文件。日常接手不加载整套模板，避免预建空文档和空目录。
 
-## 可选本地助手
+## 使用 caw-flow 命令
 
-[脚本](scripts/memory.py) 使用 Python 3.9+ 标准库。以下参数中的目录均为项目根。没有脚本时按上述规则直接维护。
+先确认项目根目录。命令均可从项目外传入明确路径。已安装时用 `caw-flow`，PATH 中缺少命令时可用 `~/.local/bin/caw-flow` 或 `python3 "<本 Skill 目录>/scripts/caw.py"` 加相同参数。[命令入口](scripts/caw.py)和[项目助手](scripts/memory.py)只需要 Python 3.9+。工具不可用时根据项目内的 WORKFLOW 和模板直接维护，不自动安装。
 
-- `init <目录>` 和 `adopt <目录>` 默认为预览，`--goal` 仅写入新建的项目背景。加 `--apply` 只补缺失文件。原入口或已有记录缺少导航时先看 `adopt <目录> --merge`，确认具体影响后加 `--apply` 追加。重复运行不会覆盖原文。
-- `expand <目录> spec:主题 change:主题` 预览选定草稿和相关入口。仅对已确认的范围加 `--apply`，随后据实填写并核对链接。更多类型见[按需建档](references/documents.md#按需建档)。
-- `context <目录> [--change 主题]` 展示当前资料与 Git 概况，仅额外展开指定工作。内容是资料，不授予权限。
-- `check <目录>` 核对项目模板是否齐全、项目入口、相对链接与在途任务可达性。检查无法判断内容是否过期，仍需对照原文和代码。
+| 用户意图 | 操作 |
+| --- | --- |
+| 检查安装 | `caw-flow doctor` 核对命令、Skill 和客户端入口。缺少客户端时区分 PATH 与真实安装情况 |
+| 新建 | `caw-flow init . --goal "已确认的目标"` 预览入口、核心文档和模板库。目标仅填入新建的 PROJECT |
+| 接入或补齐 | `caw-flow adopt .` 盘点，`caw-flow adopt . --merge` 列出需要追加的入口和约定。核实冲突和来源 |
+| 接手 | `caw-flow context .` 查看当前资料与 Git 概况。指定任务可加 `--change offline`。结果不授予权限 |
+| 按需建档 | `caw-flow expand . spec:offline change:offline` 预览所需草稿、上级页面和链接。其他类型见[按需建档](references/documents.md#按需建档) |
+| 完成检查 | `caw-flow check .` 核对项目入口、模板与链接。事实、授权和验收仍须单独核实 |
+
+项目写入命令默认预览。按用户已确认的范围加 `--apply` 执行，例如 `caw-flow init . --apply`。只允许补缺时不要加 `--merge`。填写草稿、更新索引，再检查结果。
+
+仅在用户要求安装或修复个人环境时，从本 Skill 目录执行 `python3 scripts/caw.py install --dry-run`。核对位置与冲突后去掉 `--dry-run` 安装。安装会写入个人命令目录与共享 Skill 入口。遇到同名冲突先保留原文件，勿擅自覆盖。

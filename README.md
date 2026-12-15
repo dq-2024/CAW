@@ -4,19 +4,28 @@ CAW 帮你把项目目标、关键决定和手上做到一半的工作留在仓�
 
 **接入后，换会话只需打开同一项目。** 新 Agent 可以按仓库里的 Markdown 核对现场、继续工作并写回进度。即使没有安装 Skill，也可以告诉它「从 AGENTS.md 进入，接着做离线记录」。
 
-## 第一次使用
+## 一次安装
 
-**先试一次**　把 [caw-flow](skills/caw-flow/SKILL.md) 的路径发给能读取本仓库的 Agent，告诉它目标项目在哪。
+支持 macOS 和 Linux，需要 Python 3.9 或更高版本，无第三方依赖。解压 `caw-flow.zip` 后进入 `caw-flow/` 目录，运行以下命令。
 
-**需要重复使用时**　取源码中的 `skills/caw-flow` 文件夹或解压 Skill 包，选择一个位置放入整个 `caw-flow` 目录，再新开会话。已有同名目录时先核对内容。
+```sh
+python3 scripts/caw.py install
+caw-flow doctor
+```
 
-| 希望在哪使用 | 放置目录 |
+从源码安装时，在仓库根目录执行 `python3 skills/caw-flow/scripts/caw.py install`。只想查看环境和目标位置时，在安装命令末尾加 `--dry-run`。
+
+安装器会检查 Python、PATH、写入权限、同名文件和 Skill 包，并报告能找到的 Git 与 Agent 命令。没有安装某个客户端也可以提前准备好它的入口。安装成功后新开会话，说「使用 caw-flow 帮我接入这个项目」。
+
+| 入口 | 默认位置 |
 | --- | --- |
-| Codex 和 OpenCode 的个人项目 | `~/.agents/skills/caw-flow/` |
-| 仅在一个项目中共享 | `<项目根目录>/.agents/skills/caw-flow/` |
-| Claude Code 的个人项目 | `~/.claude/skills/caw-flow/` |
+| 个人命令 | `~/.local/bin/caw-flow` |
+| [Codex](https://developers.openai.com/codex/skills/) 和 [OpenCode](https://opencode.ai/docs/skills/) 共用的 Skill | `~/.agents/skills/caw-flow/` |
+| [Claude Code](https://code.claude.com/docs/en/skills) 入口 | `~/.claude/skills/caw-flow`，链接到同一份 Skill。已设置 `CLAUDE_CONFIG_DIR` 时使用该目录下的 `skills/` |
 
-不需要安装 CAW 程序、启动服务或配置数据库。旧版 `caw` 命令与新版 Skill 相互独立。
+如果找不到命令，可用 `~/.local/bin/caw-flow doctor` 查看提示，或在当前终端执行 `export PATH="$HOME/.local/bin:$PATH"`。安装器不改 shell 启动文件。重复安装同一版本会补缺失的链接，遇到不同的同名文件或已有 Skill 会停下，保留原内容。
+
+**只试一次**也可以直接让 Agent 阅读 [SKILL.md](skills/caw-flow/SKILL.md)，或在源码仓库中用 `python3 skills/caw-flow/scripts/caw.py` 代替下文的 `caw-flow`。项目文档可独立使用，无需运行服务、配置数据库或安装旧版程序。
 
 ## 从一个任务开始
 
@@ -68,22 +77,22 @@ README 留给项目读者和使用者。请将 `.caw/templates/` 和项目记录
 
 这套提醒依靠 Agent 读取并遵循项目指引，没有后台进程。项目内的 [WORKFLOW 建档表](docs/WORKFLOW.md#按需建档)列出各类文件的路径、创建条件、记录内容、上级入口和对应模板。即使换到没有 Skill 的环境，Agent 也能从项目模板库取用所需文件，填写内容并补上链接。你可以按项目需要修改模板，重复接入只补缺失文件。
 
-## 可选的本地助手
+## 命令速查
 
-只想查看效果时，在本仓库根目录运行以下命令。需要 Python 3.9 或更高版本，无第三方依赖。
+在已接入的项目根目录，可直接查看当前状态和检查文档。
 
 ```sh
-python3 skills/caw-flow/scripts/memory.py context .
-python3 skills/caw-flow/scripts/memory.py check .
+caw-flow context .
+caw-flow check .
 ```
 
-目标目录换成自己的项目即可。以下是几种独立操作，默认仅预览。
+以下命令默认只预览。将目标目录换成自己的项目路径。
 
 ```sh
-python3 skills/caw-flow/scripts/memory.py init "/新项目目录" --goal "离线记录路线"
-python3 skills/caw-flow/scripts/memory.py adopt "/已有项目目录"
-python3 skills/caw-flow/scripts/memory.py adopt "/已有项目目录" --merge
-python3 skills/caw-flow/scripts/memory.py expand "/已接入目录" spec:offline change:offline
+caw-flow init "/新项目目录" --goal "离线记录路线"
+caw-flow adopt "/已有项目目录"
+caw-flow adopt "/已有项目目录" --merge
+caw-flow expand "/已接入目录" spec:offline change:offline
 ```
 
 确认预览后，在选定的命令末尾加 `--apply`。
