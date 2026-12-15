@@ -14,14 +14,16 @@ if sys.version_info < (3, 9):
 SCRIPT = Path(__file__).resolve()
 SOURCE = SCRIPT.parents[1]
 sys.dont_write_bytecode = True
-if not SCRIPT.with_name("memory.py").is_file():
-    sys.exit("缺少同目录下的 memory.py，请解压完整的 caw-flow 安装包。")
+for module in ("memory.py", "continuity.py"):
+    if not SCRIPT.with_name(module).is_file():
+        sys.exit(f"缺少同目录下的 {module}，请解压完整的 caw-flow 安装包。")
 sys.path.insert(0, str(SCRIPT.parent))
 import memory
 
 NAME = "caw-flow"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 FILES = ("SKILL.md", "references/documents.md", "scripts/caw.py", "scripts/memory.py",
+         "scripts/continuity.py",
          *("templates/" + name for name in memory.TEMPLATE_NAMES))
 
 

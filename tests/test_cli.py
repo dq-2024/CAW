@@ -58,6 +58,11 @@ class CliTests(unittest.TestCase):
         self.assertFalse(list(self.project.iterdir()))
         self.cli("init", "--goal", "离线记录", "--apply", installed=True)
         self.cli("expand", ".", "change:offline", "--apply", installed=True)
+        self.cli("checkpoint", "--done", "缓存可读", "--next", "复测", "--apply", installed=True)
+        self.assertIn("缓存可读", self.cli("resume", installed=True))
+        self.cli("handoff", "--done", "本地读取已完成", "--scope", "仅读取", "--verify", "未测",
+                 "--pending", "无", "--next", "检查重启", "--apply", installed=True)
+        self.assertIn("检查重启", self.cli("resume", "--change", "offline", installed=True))
         self.assertIn("离线记录", self.cli("context", "--change", "offline", installed=True))
         self.assertIn("无需写入", self.cli("adopt", "--merge", installed=True))
         self.cli("check", installed=True)

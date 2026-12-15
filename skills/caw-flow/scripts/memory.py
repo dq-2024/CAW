@@ -6,7 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 from urllib.parse import quote, unquote
+
+sys.dont_write_bytecode = True
+import continuity
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates"
 LOCAL_TEMPLATES = Path(".caw/templates")
@@ -267,14 +271,21 @@ def prepare(root, args):
 
     docs = list(candidates(root)) if adopting else []
     state_refs, project_refs = refs(STATE), refs(PROJECT)
-    if existing[WORKFLOW] is None:
-        offer(WORKFLOW, template(root, "WORKFLOW.md"))
-    elif adopting:
+    if existing[WORKFLOW] is None or adopting:
+        source = (TEMPLATES / "WORKFLOW.md").read_text(encoding="utf-8")
         workflow = existing[WORKFLOW]
-        heading = ("## 按需建档" if "## 按需建档" not in workflow else "## 项目模板")
-        if heading == "## 按需建档" or ".caw/templates" not in workflow:
-            source = (TEMPLATES / "WORKFLOW.md").read_text(encoding="utf-8")
-            offer(WORKFLOW, heading + source.split(heading, 1)[1])
+        additions = []
+        if workflow is None:
+            workflow = template(root, "WORKFLOW.md")
+            additions.append(workflow.rstrip())
+        heading = "## 阶段保存、交接与接手"
+        if heading not in workflow:
+            additions.append(source[source.index(heading):source.index("## 何时调整")].rstrip())
+        if "## 按需建档" not in workflow or ".caw/templates" not in workflow:
+            heading = "## 按需建档" if "## 按需建档" not in workflow else "## 项目模板"
+            additions.append(source[source.index(heading):].rstrip())
+        if additions:
+            offer(WORKFLOW, "\n\n".join(additions) + "\n")
     if "## 协作与交接" in (existing[PROJECT] or ""):
         print("PROJECT 内仍有协作约定。请核对并将项目特有规则合并到 WORKFLOW，保留原文直至确认。")
     tasks = [p for p in docs if change_entry(p) and p not in state_refs]
@@ -366,6 +377,8 @@ def prepare(root, args):
                          "切换或收尾时写回进展、验证缺口和下一步。")
         if WORKFLOW not in refs(rel):
             parts.append(f"建档、调整阶段或交接时查{link(rel, WORKFLOW, '协作与交接')}。")
+        if "阶段保存" not in text:
+            parts.append("关键进展做阶段保存，暂停或切换任务前完成交接。接手时简述目标、现场变化、验证缺口和下一步，授权明确且无冲突就继续。")
         if not re.search(r"转阶段|阶段变化|阶段转换|阶段变更", text):
             parts.append("普通讨论与局部修复直接处理。项目可能转阶段或重要拆分前，"
                          "一次说明理由与文件变化，确认后再调整。已明确的事项不重复问。")
@@ -415,6 +428,11 @@ def check(root):
             issues.append(f"{rel} 内容为空")
         if re.search(r"\{\{\w+\}\}", text):
             issues.append(f"{rel} 存在未替换的模板字段")
+        if rel == STATE or active(rel):
+            try:
+                continuity.verify_records(text)
+            except ValueError as error:
+                issues.append(f"{rel} · {error}")
         for dest in references(rel, text):
             if dest.is_absolute() or ".." in dest.parts or dest.parts[:1] in [
                     (".git",), (".archive",)]:
@@ -473,7 +491,7 @@ def check(root):
 
 
 def selected_change(root, change):
-    if not re.fullmatch(r"[\w-]+", change) or change == "archive":
+    if not re.fullmatch(r"[\w-]+", change) or change.lower() in {"archive", "index", "readme"}:
         raise ValueError("请提供变更主题，不含目录或后缀。")
     single = CHANGES / (change + ".md")
     folder = CHANGES / change
@@ -483,6 +501,95 @@ def selected_change(root, change):
         return [single]
     return [folder / name for name in ("proposal.md", "handoff.md", "tasks.md")
             if name == "proposal.md" or inside(root, folder / name).is_file()]
+
+
+def save_summaries(root, updates, apply):
+    """Replace only delimited summaries. Write the task before its short index."""
+    for rel, (before, after) in updates.items():
+        if not apply:
+            print(f"拟更新 · {rel}")
+        if read(root, rel) != before or inside(root, rel).stat().st_nlink != 1:
+            raise ValueError(f"{rel} 已变化或存在硬链接，请先核对")
+    if not apply:
+        print("仅预览，未写入。")
+        return
+    for rel, (before, after) in updates.items():
+        path = inside(root, rel)
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            draft = Path(tmp) / "record.md"
+            draft.write_bytes(after.encode("utf-8"))
+            draft.chmod(path.stat().st_mode & 0o777)
+            if read(root, rel) != before:
+                raise ValueError(f"{rel} 已并发修改，请核对任务与 STATE")
+            draft.replace(path)
+        print(f"已更新 · {rel}")
+
+
+def continue_task(root, args):
+    state = read(root, STATE)
+    if not state or not read(root, PROJECT):
+        raise ValueError("请先建立 STATE 和 PROJECT")
+    entries = sorted({p for p in references(STATE, state) if change_entry(p)})
+    change = args.change
+    if change is not None and not change.strip():
+        raise ValueError("请给出有效的变更主题")
+    if not change and not args.project:
+        if len(entries) > 1:
+            choices = "、".join(str(p) for p in entries)
+            raise ValueError(f"有多个在途任务，请用 --change 主题 选择，或 --project 仅处理项目。\n{choices}")
+        if entries:
+            entry = entries[0]
+            change = entry.stem if entry.parent == CHANGES else entry.parent.name
+    selected = selected_change(root, change) if change else [STATE]
+    entry = selected[0]
+    if change and entry not in entries:
+        raise ValueError(f"STATE 未列出 {entry}，请先核对任务或用 expand 建立入口")
+    pages = {p: read(root, p) for p in selected}
+    for p, text in pages.items():
+        if not text:
+            raise ValueError(f"缺少可用的 {p}，请先核对记录")
+        continuity.verify_records(text)
+        if p != entry and p not in references(entry, pages[entry]):
+            raise ValueError(f"{entry} 未链接 {p}，请先核对变更入口")
+    if entry.name == "proposal.md":
+        for p in references(entry, pages[entry]):
+            if p.name in {"handoff.md", "tasks.md"} and p.parent == entry.parent and p not in pages:
+                raise ValueError(f"缺少 {p}，请先核对变更入口")
+    detail = entry.parent / "handoff.md"
+    target = detail if detail in pages else entry
+    text = pages[target]
+    previous = continuity.block(text, continuity.PROGRESS)
+    if not previous and target != entry:
+        previous = continuity.block(pages[entry], continuity.PROGRESS)
+    current, paths = continuity.snapshot(root, {STATE, target})
+    print(f"接手位置 · {target}")
+    if args.action == "resume":
+        if not previous:
+            print("没有标准记录，以下为已有原文。请先手工确认接手位置。")
+        elif "### 阶段保存" in previous:
+            print("最近一次为阶段保存，请复核未收尾的工作和验证缺口。")
+        if previous:
+            print(previous.split("\n", 1)[-1].rsplit("\n", 1)[0])
+        for p, body in pages.items():
+            original = body.replace(continuity.block(body, continuity.PROGRESS), "").strip()
+            if original:
+                print(f"\n── {p} ──\n{original}")
+        continuity.compare(root, previous, current, paths)
+        print("\n接手前核对 docs/PROJECT.md、关联要求和决定。复述目标、变化、验证缺口与下一步。"
+              "旧记录不授予权限，依本次请求执行。")
+        return
+    title, body, next_step = continuity.record(args, previous, current)
+    updated = continuity.update(text, args.action, body)
+    continuity.verify_records(updated)
+    updates = {target: (text, updated)}
+    print(body)
+    if change:
+        summary = f"- {link(STATE, entry, change)} · {title} · 下一步 {next_step}"
+        placeholder = "- " + link(STATE, entry) + " · 待整理"
+        updates[STATE] = (state, continuity.put(state, "task-" + change, summary, placeholder))
+        continuity.verify_records(updates[STATE][1])
+        print(summary)
+    save_summaries(root, updates, args.apply)
 
 
 def context(root, change):
@@ -512,15 +619,26 @@ def context(root, change):
 def project_commands(modes):
     for action, summary in (("init", "初始化项目"), ("adopt", "盘点并接入旧项目"),
                             ("expand", "按需建立文档"), ("context", "查看交接和 Git 现场"),
-                            ("check", "检查项目入口、模板与链接")):
+                            ("check", "检查项目入口、模板与链接"),
+                            ("checkpoint", "保存阶段进展及下一步"),
+                            ("handoff", "记录完整交接与验证缺口"),
+                            ("resume", "只读接手并比对现场")):
         sub = modes.add_parser(action, help=summary)
         if action == "expand":
             sub.add_argument("root", type=Path, help="已有项目根目录")
         else:
             sub.add_argument("root", type=Path, nargs="?", default=Path("."),
                              help="项目根目录，省略时使用当前目录")
-        if action in {"init", "adopt", "expand"}:
-            sub.add_argument("--apply", action="store_true", help="执行预览中的创建或追加")
+        if action in {"init", "adopt", "expand", "checkpoint", "handoff"}:
+            sub.add_argument("--apply", action="store_true", help="写入预览中的文档变更")
+        if action in {"checkpoint", "handoff", "resume"}:
+            group = sub.add_mutually_exclusive_group()
+            group.add_argument("--change", help="选择在途变更主题")
+            group.add_argument("--project", action="store_true", help="仅处理项目级记录")
+        if action in continuity.KINDS:
+            for key, label in continuity.FIELDS.items():
+                required = action == "handoff" or key in {"done", "next"}
+                sub.add_argument("--" + key, help=label + ("（写入时必填）" if required else ""))
         if action in {"init", "adopt"}:
             sub.add_argument("--goal", help="已确认的项目目标")
         if action == "expand":
@@ -544,6 +662,8 @@ def project_action(args):
         context(root, args.change)
     elif args.action == "expand":
         expand(root, args)
+    elif args.action in {"checkpoint", "handoff", "resume"}:
+        continue_task(root, args)
     else:
         prepare(root, args)
 
