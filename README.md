@@ -76,6 +76,10 @@ caw-flow resume --change offline
 
 ## 你会看到什么
 
+随时可以对 Agent 说「显示当前项目看板，有哪些任务没做完、哪些讨论还没定？」Agent 会调用 `caw-flow status`，结合项目原文，在当前对话里用表格给出目标与里程碑、在途任务、待决定事项、阻塞、验证缺口和下一步，并附原文链接和查询时的 Git 现场。
+
+看板每次查询重新读取项目。当前对话里尚未写回的进展由 Agent 标明，其他会话中未写回的内容无法恢复。查询本身只读。也可以在终端运行 `caw-flow status .`，获取结构化记录和 Git 现场的 Markdown 表格。
+
 | 想知道的事 | 去哪里看 |
 | --- | --- |
 | 项目要解决什么问题，当前有哪些要求与里程碑 | [项目背景](docs/PROJECT.md) |
@@ -111,6 +115,7 @@ README 留给项目读者和使用者。请将 `.caw/templates/` 和项目记录
 在已接入的项目根目录，可直接查看当前状态和检查文档。
 
 ```sh
+caw-flow status .
 caw-flow context .
 caw-flow check .
 ```

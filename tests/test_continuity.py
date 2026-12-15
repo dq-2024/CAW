@@ -36,6 +36,40 @@ class ContinuityTests(unittest.TestCase):
             "user.email=test@example.invalid", "-c", "commit.gpgsign=false", *args],
             text=True, cwd=self.root).strip()
 
+    def test_status_reads_multiple_tasks_and_fresh_git_without_writing(self):
+        self.git("init", "-q")
+        self.call("expand", ".", "change:export", "handoff:map", "--apply")
+        self.call("handoff", "--change", "map", *FULL, "--apply")
+        self.call("checkpoint", "--change", "export", "--done", "准备导出",
+                  "--next", "核对 CSV | JSON", "--apply")
+        self.call("checkpoint", "--project", "--done", "确定里程碑", "--next", "安排验收", "--apply")
+        self.git("add", ".")
+        self.git("commit", "-qm", "status baseline")
+        clean = self.call("status", str(self.root))
+        self.assertIn("未提交文件 0 项", clean)
+        self.assertIn(self.git("rev-parse", "HEAD"), clean)
+        (self.root / "notes.txt").write_text("draft")
+        before = self.git("status", "--porcelain")
+        output = self.call("status")
+        for text in ("查询于", "项目级进展", "确定里程碑", "docs/changes/map/handoff.md",
+                     "待确认过期时间", "单测通过，未测真机", "准备导出", "核对 CSV &#124; JSON",
+                     "未提交文件 1 项"):
+            self.assertIn(text, output)
+        self.assertEqual(before, self.git("status", "--porcelain"))
+
+    def test_status_keeps_sources_for_manual_and_missing_records(self):
+        self.call("expand", ".", "change:manual", "change:missing", "--apply")
+        (self.changes / "manual.md").write_text("# 手写记录\n讨论仍在进行。\n")
+        (self.changes / "missing.md").unlink()
+        with self.state.open("a") as stream:
+            stream.write("\n[旧任务](changes/archive/finished.md)\n")
+        output = self.call("status")
+        for text in ("需查阅原文以确认状态", "[manual](docs/changes/manual.md)", "读取缺口",
+                     "缺少可用记录 · `docs/changes/missing.md`", "无可用 Git"):
+            self.assertIn(text, output)
+        self.assertNotIn("finished.md", output)
+        self.assertNotIn("| [manual]", output)
+
     def test_project_only_checkpoint_is_lightweight_and_resume_read_only(self):
         before = self.state.read_bytes()
         self.assertIn("仅预览", self.call("checkpoint", *STEP))

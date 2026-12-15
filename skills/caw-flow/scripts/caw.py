@@ -21,7 +21,7 @@ sys.path.insert(0, str(SCRIPT.parent))
 import memory
 
 NAME = "caw-flow"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 FILES = ("SKILL.md", "references/documents.md", "scripts/caw.py", "scripts/memory.py",
          "scripts/continuity.py",
          *("templates/" + name for name in memory.TEMPLATE_NAMES))

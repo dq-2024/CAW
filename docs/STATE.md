@@ -4,6 +4,8 @@
 
 ## 当前任务
 
+- **对话项目看板** · 已实现并通过本地验证。只读 `caw-flow status` 与 Skill 的自然语言入口已就绪。回归覆盖多任务、手写及缺失记录、归档排除与实时 Git 现场。待使用新版 Skill 的新会话验证自然语言触发效果。
+
 <!-- caw:task-continuity -->
 - [continuity](changes/continuity.md) · 工作交接 · 2026-12-15T14:07:44+08:00 · 下一步 在本仓库运行 caw-flow resume --change continuity，核实工作区并对照交接记录验收
 <!-- /caw:task-continuity -->

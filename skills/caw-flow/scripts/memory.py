@@ -1,6 +1,7 @@
 """Optional Markdown helpers for independent project handoffs. Python 3.9+."""
 import argparse
-from datetime import date
+from datetime import date, datetime
+from html import escape
 import os
 from pathlib import Path
 import re
@@ -616,9 +617,93 @@ def context(root, change):
         print(result.stdout.strip() if result.returncode == 0 else "无法读取 Git " + args[0])
 
 
+def status(root):
+    """Show recorded progress and a fresh Git snapshot for a chat summary."""
+    gaps = []
+
+    def source(rel):
+        try:
+            text = read(root, rel)
+            if text and text.strip():
+                return text
+            gaps.append(f"缺少可用记录 · `{rel}`")
+        except (OSError, ValueError) as error:
+            gaps.append(f"无法读取 `{rel}` · {error}")
+        return ""
+
+    def progress(text, rel):
+        try:
+            return continuity.block(text, continuity.PROGRESS)
+        except ValueError as error:
+            gaps.append(f"`{rel}` · {error}")
+            return ""
+
+    def cell(text):
+        return escape(text).replace("|", "&#124;").replace("[", "&#91;").replace("]", "&#93;") or "—"
+
+    queried_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    state = source(STATE)
+    project = source(PROJECT)
+    print(f"# 项目状态\n\n查询于 {queried_at}\n")
+    sources = [link(Path("."), path) for path, text in ((STATE, state), (PROJECT, project)) if text]
+    if sources:
+        print("项目原文 · " + " · ".join(sources) + "\n")
+
+    print("## 记录中的任务与进展\n")
+    rows = []
+    unstructured = []
+    if record := progress(state, STATE):
+        rows.append(("项目级进展", STATE, record))
+    entries = sorted({rel for rel in references(STATE, state)
+                      if rel.suffix == ".md" and change_entry(rel)})
+    for entry in entries:
+        text = source(entry)
+        record = progress(text, entry)
+        detail = entry.parent / "handoff.md"
+        if entry.name == "proposal.md" and detail in references(entry, text):
+            if handoff := progress(source(detail), detail):
+                record = handoff
+                entry = detail
+        name = entry.stem if entry.parent == CHANGES else entry.parent.name
+        if record:
+            rows.append((name, entry, record))
+        else:
+            unstructured.append(link(Path("."), entry, cell(name)))
+
+    if rows:
+        print("以 STATE 索引及任务原文为准。保存类型与时间仅表示记录来源。\n")
+        print("| 记录 | 最近保存 | 已做与位置 | 未决事项 | 验证与缺口 | 下一步 |")
+        print("| --- | --- | --- | --- | --- | --- |")
+        for name, path, record in rows:
+            title = re.search(r"^### (.+)$", record, re.MULTILINE)
+            cells = [title[1].strip() if title else "查阅原文",
+                     *(continuity.field(record, continuity.FIELDS[key])
+                       for key in ("done", "pending", "verify", "next"))]
+            cells = [link(Path("."), path, cell(name)), *(cell(value) for value in cells)]
+            print("| " + " | ".join(cells) + " |")
+        print()
+    else:
+        print("未找到结构化进展。项目级任务与讨论以 STATE 原文为准。\n")
+    if unstructured:
+        print("STATE 中需查阅原文以确认状态的变更 · " + " · ".join(unstructured) + "\n")
+
+    print("## 当前工作区\n")
+    current, paths = continuity.snapshot(root, set())
+    if current:
+        print(f"- 分支 `{current['分支']}` · 当前提交 `{current['基准提交']}`")
+        print(f"- 未提交文件 {len(paths)} 项（跳过 `.archive` 与 `.caw/templates`）")
+    else:
+        print("无可用 Git 现场，请按文件核对。")
+    if gaps:
+        print("\n## 读取缺口\n")
+        for gap in gaps:
+            print(f"- {gap}")
+
+
 def project_commands(modes):
     for action, summary in (("init", "初始化项目"), ("adopt", "盘点并接入旧项目"),
                             ("expand", "按需建立文档"), ("context", "查看交接和 Git 现场"),
+                            ("status", "以 Markdown 查看项目进展与当前工作区"),
                             ("check", "检查项目入口、模板与链接"),
                             ("checkpoint", "保存阶段进展及下一步"),
                             ("handoff", "记录完整交接与验证缺口"),
@@ -660,6 +745,8 @@ def project_action(args):
         check(root)
     elif args.action == "context":
         context(root, args.change)
+    elif args.action == "status":
+        status(root)
     elif args.action == "expand":
         expand(root, args)
     elif args.action in {"checkpoint", "handoff", "resume"}:
